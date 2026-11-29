@@ -62,6 +62,8 @@ export interface CallListRow {
   heads: number | null;
   /** Answer the invitee gave on the RSVP form's meal question, if any */
   formMeal: string | null;
+  /** "This year" lines prepared for the call (event_call_talking_points); members only */
+  talkingPoints?: string;
 }
 
 export interface CallerOption {

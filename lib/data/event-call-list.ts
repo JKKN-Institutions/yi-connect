@@ -122,7 +122,7 @@ async function memberNames(ids: string[]): Promise<Map<string, string>> {
 export async function getCallList(eventId: string): Promise<CallListRow[]> {
   const admin = createAdminSupabaseClient();
 
-  const [{ data: rsvps }, { data: guests }, { data: logs }] = await Promise.all([
+  const [{ data: rsvps }, { data: guests }, { data: logs }, { data: points }] = await Promise.all([
     admin
       .schema('yi_connect')
       .from('event_rsvps')
@@ -139,8 +139,21 @@ export async function getCallList(eventId: string): Promise<CallListRow[]> {
       .select(
         'rsvp_id, guest_rsvp_id, assigned_caller_member_id, call_result, called_by_member_id, called_at, call_note, meal_choice, head_count'
       )
+      .eq('event_id', eventId),
+    // "This year" talking points. Until the table exists this read errors and
+    // data is null, which simply means no points are shown.
+    admin
+      .schema('yi_connect')
+      .from('event_call_talking_points')
+      .select('member_id, points')
       .eq('event_id', eventId)
   ]);
+
+  const pointsByMember = new Map<string, string>();
+  for (const p of (points || []) as { member_id: string; points: string | null }[]) {
+    const text = p.points?.trim();
+    if (text) pointsByMember.set(p.member_id, text);
+  }
 
   const memberIds = (rsvps || []).map((r) => r.member_id as string);
   const { data: profiles } = memberIds.length
@@ -173,7 +186,8 @@ export async function getCallList(eventId: string): Promise<CallListRow[]> {
     phone: string | null,
     rsvpStatus: string,
     log: CallLogRecord | undefined,
-    formMeal: string | null
+    formMeal: string | null,
+    talkingPoints?: string
   ): CallListRow => {
     const result: CallResult = log && isCallResult(log.call_result) ? log.call_result : 'not_called';
     return {
@@ -192,7 +206,8 @@ export async function getCallList(eventId: string): Promise<CallListRow[]> {
       calledAt: log?.called_at ?? null,
       meal: log && isMealChoice(log.meal_choice) ? log.meal_choice : null,
       heads: log?.head_count ?? null,
-      formMeal
+      formMeal,
+      ...(talkingPoints ? { talkingPoints } : {})
     };
   };
 
@@ -206,7 +221,8 @@ export async function getCallList(eventId: string): Promise<CallListRow[]> {
         p?.phone || null,
         r.status,
         logByRsvp.get(r.id),
-        formMealAnswer(r.custom_field_responses)
+        formMealAnswer(r.custom_field_responses),
+        pointsByMember.get(r.member_id as string)
       );
     }),
     ...(guests || []).map((g) =>

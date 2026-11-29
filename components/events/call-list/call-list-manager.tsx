@@ -28,6 +28,7 @@ import {
   type CallResult
 } from '@/lib/event-call-list';
 import { Button } from '@/components/ui/button';
+import { TalkingPoints } from './talking-points';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -427,6 +428,11 @@ function CallRow({
               <> · Called by {row.calledByName}, {new Date(row.calledAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</>
             )}
           </div>
+          {row.talkingPoints && (
+            <div className='mt-2 max-w-xl'>
+              <TalkingPoints text={row.talkingPoints} />
+            </div>
+          )}
         </div>
       </div>
       <div className='flex flex-wrap items-center gap-2 pl-7 lg:pl-0'>

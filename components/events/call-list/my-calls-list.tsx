@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { TalkingPoints } from './talking-points';
 
 const QUICK: CallResult[] = ['coming', 'not_coming', 'no_answer', 'call_back'];
 
@@ -132,6 +133,8 @@ function MyCallCard({
               )}
             </div>
           </div>
+
+          <TalkingPoints text={row.talkingPoints} />
 
           {tel && (
             <Button asChild size='lg' className='w-full bg-green-600 hover:bg-green-700 text-white'>

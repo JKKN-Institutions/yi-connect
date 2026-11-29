@@ -8,7 +8,7 @@
 import { Suspense } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
-import { format } from 'date-fns';
+import { formatIST } from '@/components/events/sessions/session-time';
 import { requireRole } from '@/lib/auth';
 import {
   Calendar,
@@ -161,7 +161,7 @@ async function EventDetailContent({ params }: PageProps) {
 
   const startDate = new Date(event.start_date);
   const endDate = event.end_date ? new Date(event.end_date) : startDate;
-  const isMultiDay = format(startDate, 'yyyy-MM-dd') !== format(endDate, 'yyyy-MM-dd');
+  const isMultiDay = formatIST(startDate, 'yyyy-MM-dd') !== formatIST(endDate, 'yyyy-MM-dd');
   const isPastEvent = endDate < new Date();
   const canRSVP = event.status === 'published' && !isPastEvent;
 
@@ -222,7 +222,7 @@ async function EventDetailContent({ params }: PageProps) {
               )}
             </div>
 
-            <div className='flex items-center gap-2'>
+            <div className='flex flex-wrap items-center gap-2'>
               {canRSVP && (
                 <QuickRSVP
                   event={event}
@@ -300,8 +300,8 @@ async function EventDetailContent({ params }: PageProps) {
                 eventId={event.id}
                 eventTitle={event.title}
                 eventDescription={event.description || undefined}
-                eventDate={format(startDate, 'EEEE, MMMM d, yyyy')}
-                eventTime={format(startDate, 'h:mm a')}
+                eventDate={formatIST(startDate, 'EEEE, MMMM d, yyyy')}
+                eventTime={formatIST(startDate, 'h:mm a')}
                 eventVenue={event.venue_address || (event as any).venue?.name || undefined}
                 eventImageUrl={event.banner_image_url || undefined}
                 rsvpToken={(event as any).rsvp_token || undefined}
@@ -319,9 +319,9 @@ async function EventDetailContent({ params }: PageProps) {
             <div className='flex items-center gap-2'>
               <Calendar className='h-4 w-4 text-orange-500' />
               <span className='font-medium text-foreground'>
-                {format(startDate, 'EEE, MMM d, yyyy')}
+                {formatIST(startDate, 'EEE, MMM d, yyyy')}
               </span>
-              <span>at {format(startDate, 'h:mm a')}</span>
+              <span>at {formatIST(startDate, 'h:mm a')}</span>
             </div>
 
             {!event.is_virtual && event.venue_address && (
@@ -741,14 +741,14 @@ async function EventDetailContent({ params }: PageProps) {
                 </div>
                 <div className='flex-1 min-w-0'>
                   <div className='font-medium text-foreground'>
-                    {format(startDate, 'EEEE, MMMM d, yyyy')}
+                    {formatIST(startDate, 'EEEE, MMMM d, yyyy')}
                   </div>
                   <div className='text-sm text-muted-foreground mt-0.5'>
-                    {format(startDate, 'h:mm a')}
+                    {formatIST(startDate, 'h:mm a')}
                     {isMultiDay ? (
-                      <> – {format(endDate, 'MMM d')} at {format(endDate, 'h:mm a')}</>
+                      <> – {formatIST(endDate, 'MMM d')} at {formatIST(endDate, 'h:mm a')}</>
                     ) : (
-                      <> – {format(endDate, 'h:mm a')}</>
+                      <> – {formatIST(endDate, 'h:mm a')}</>
                     )}
                   </div>
                 </div>

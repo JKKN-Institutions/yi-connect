@@ -8,7 +8,7 @@
 'use client';
 
 import Link from 'next/link';
-import { format } from 'date-fns';
+import { formatIST } from '@/components/events/sessions/session-time';
 import {
   Calendar,
   MapPin,
@@ -54,7 +54,7 @@ export function EventCard({
   const startDate = new Date(event.start_date);
   const endDate = new Date(event.end_date);
   const isMultiDay =
-    format(startDate, 'yyyy-MM-dd') !== format(endDate, 'yyyy-MM-dd');
+    formatIST(startDate, 'yyyy-MM-dd') !== formatIST(endDate, 'yyyy-MM-dd');
 
   return (
     <Card
@@ -111,13 +111,13 @@ export function EventCard({
         <div className='absolute -bottom-6 left-4 z-10'>
           <div className='bg-white dark:bg-zinc-900 rounded-xl shadow-lg p-3 text-center min-w-[60px] border'>
             <div className='text-xs font-semibold text-orange-600 dark:text-orange-400 uppercase'>
-              {format(startDate, 'MMM')}
+              {formatIST(startDate, 'MMM')}
             </div>
             <div className='text-2xl font-bold text-foreground leading-none'>
-              {format(startDate, 'd')}
+              {formatIST(startDate, 'd')}
             </div>
             <div className='text-[10px] text-muted-foreground'>
-              {format(startDate, 'EEE')}
+              {formatIST(startDate, 'EEE')}
             </div>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function EventCard({
           <div className='flex items-center gap-2 text-sm text-muted-foreground'>
             <Clock className='h-4 w-4 flex-shrink-0 text-orange-500' />
             <span>
-              {format(startDate, 'h:mm a')}
+              {formatIST(startDate, 'h:mm a')}
               {isMultiDay && (
                 <span className='text-xs'> · Multi-day event</span>
               )}
@@ -275,13 +275,13 @@ export function CompactEventCard({ event }: { event: EventListItem }) {
             {/* Date Section */}
             <div className='flex-shrink-0 w-16 bg-gradient-to-br from-orange-500 to-amber-500 flex flex-col items-center justify-center text-white p-2'>
               <div className='text-xs font-medium uppercase opacity-90'>
-                {format(startDate, 'MMM')}
+                {formatIST(startDate, 'MMM')}
               </div>
               <div className='text-2xl font-bold leading-none'>
-                {format(startDate, 'd')}
+                {formatIST(startDate, 'd')}
               </div>
               <div className='text-[10px] opacity-75'>
-                {format(startDate, 'EEE')}
+                {formatIST(startDate, 'EEE')}
               </div>
             </div>
 
@@ -304,7 +304,7 @@ export function CompactEventCard({ event }: { event: EventListItem }) {
               <div className='flex items-center gap-3 mt-1 text-xs text-muted-foreground'>
                 <span className='flex items-center gap-1'>
                   <Clock className='h-3 w-3' />
-                  {format(startDate, 'h:mm a')}
+                  {formatIST(startDate, 'h:mm a')}
                 </span>
                 {event.max_capacity && (
                   <span className='flex items-center gap-1'>
@@ -335,10 +335,10 @@ export function EventListItemRow({ event }: { event: EventListItem }) {
           {/* Date Badge */}
           <div className='flex-shrink-0 w-14 h-14 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex flex-col items-center justify-center text-white shadow-md'>
             <div className='text-[10px] font-medium uppercase'>
-              {format(startDate, 'MMM')}
+              {formatIST(startDate, 'MMM')}
             </div>
             <div className='text-xl font-bold leading-none'>
-              {format(startDate, 'd')}
+              {formatIST(startDate, 'd')}
             </div>
           </div>
 
@@ -358,7 +358,7 @@ export function EventListItemRow({ event }: { event: EventListItem }) {
             <div className='flex items-center gap-4 text-sm text-muted-foreground'>
               <span className='flex items-center gap-1'>
                 <Clock className='h-3 w-3' />
-                {format(startDate, 'h:mm a')}
+                {formatIST(startDate, 'h:mm a')}
               </span>
               <span className='flex items-center gap-1'>
                 {event.is_virtual ? (

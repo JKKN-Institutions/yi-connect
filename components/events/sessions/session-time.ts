@@ -6,7 +6,30 @@
  * chapter.timezone lookups.
  */
 
+import { format } from 'date-fns'
+
 const TIMEZONE = 'Asia/Kolkata'
+
+/** Asia/Kolkata is UTC+5:30 with no DST. */
+const IST_OFFSET_MINUTES = 330
+
+/**
+ * date-fns `format`, but always in IST — whatever timezone the code runs in.
+ *
+ * Plain `format()` uses the runtime's local zone: UTC on Vercel's servers,
+ * the viewer's zone in the browser. An event at 11:30Z (5:00 PM IST) was
+ * rendering as "11:30 AM". This shifts the instant so the runtime's local
+ * clock reads IST, then formats with the same date-fns patterns, so the
+ * output looks exactly like before ("5:00 PM", "EEE, MMM d, yyyy") and is
+ * identical on server and client (no hydration mismatch).
+ */
+export function formatIST(date: Date | string | number, pattern: string): string {
+  const d = new Date(date)
+  const shifted = new Date(
+    d.getTime() + (IST_OFFSET_MINUTES + d.getTimezoneOffset()) * 60_000
+  )
+  return format(shifted, pattern)
+}
 
 export function formatSessionTime(iso: string): string {
   try {

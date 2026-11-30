@@ -13,7 +13,7 @@ import { IconArrowLeft, IconArrowRight, IconDownload, IconEyeOff, IconLock } fro
 import { Deadline, NoAccess, Notice, PageHead, Seal, formatWhen } from "../../../_ui/primitives";
 import { dutyLayerLabel, dutyScoringWindow, scoringDeadlineFor, scoringWindow, stage2LocksMark } from "../score-rules";
 import { ADDED_BY_LABEL, isAddedForChapter, isNlAdded } from "@/lib/recognitions/check-rules";
-import { marksHiddenFrom, marksPrivacyText, mentorMarksOpen, mentorRescoreOpen, scoreSight } from "@/lib/recognitions/sight";
+import { marksHiddenFrom, marksPrivacyText, mentorMarksOpen, nmtLateMarksOpen, mentorRescoreOpen, scoreSight } from "@/lib/recognitions/sight";
 import { ScoreSheet } from "./sheet";
 import { FlagToggle } from "./flags";
 import { HealthCardPanel } from "./health-card-panel";
@@ -61,6 +61,8 @@ export default async function ScoringSheetPage({
   const rescore = mentorRescoreOpen(state) && duty.layer === "rm";
   // Director, 16 Nov 15:1x: every recognition, not only after a send-back.
   const marksOpen = mentorMarksOpen(state) && duty.layer === "rm";
+  // Piyush 30 Nov 21:57: an NMT member's missing marks reopen until the close.
+  const nmtLate = nmtLateMarksOpen(state) && duty.layer === "nmt";
   const sight = scoreSight(state, gate.viewer.duties);
   const latestSendBack = state.sendBacks[0] ?? null;
 
@@ -192,14 +194,14 @@ export default async function ScoringSheetPage({
   // Late marks locked (Director, 5 Nov), except a Mentor's unsubmitted marks
   // while their window is open, on every recognition (Director, 16 Nov 15:1x):
   // same rule as loadContext in actions/score.ts. Flags stay locked.
-  const lockArgs = { stage2UnlockedAt: award.stage2_unlocked_at, nomination: current, duty, rescoreOpen: marksOpen };
+  const lockArgs = { stage2UnlockedAt: award.stage2_unlocked_at, nomination: current, duty, rescoreOpen: marksOpen, nmtLateOpen: nmtLate };
   const curWin = stage2LocksMark({ ...lockArgs, mark: true })
     ? ({ state: "over" } as const)
-    : dutyScoringWindow(state.phase, cycle, current, duty, marksOpen);
+    : dutyScoringWindow(state.phase, cycle, current, duty, marksOpen, nmtLate);
   const open = curWin.state === "open";
   const flagsOpen = open && !stage2LocksMark({ ...lockArgs, mark: false });
   // Stage 2 has started but this Mentor's sheet is still open (Director, 16 Nov 13:4x).
-  const lateOpen = !!award.stage2_unlocked_at && !added && duty.layer === "rm" && open;
+  const lateOpen = !!award.stage2_unlocked_at && !added && (duty.layer === "rm" || nmtLate) && open;
   // Any chapter someone else put forward (National Leadership, a Mentor or the NMT): a reason, not a form.
   const addedFor = isAddedForChapter(current);
   const addedBy = current.origin !== "chapter" && current.origin ? ADDED_BY_LABEL[current.origin] : null;
@@ -296,7 +298,10 @@ export default async function ScoringSheetPage({
         {lateOpen && !submitted ? (
           <Notice tone="alert">
             Stage 2 has started. You can still give these marks until {formatWhen(cycle.stage2_deadline)}; they count
-            once you submit. If the NMT leader submits the final ranking sooner, your sheet closes then.
+            once you submit.{" "}
+            {duty.layer === "rm"
+              ? "If the NMT leader submits the final ranking sooner, your sheet closes then."
+              : "Your NMT leader re-ranks once your marks are in."}
           </Notice>
         ) : null}
         {added && open && !submitted ? (
@@ -307,7 +312,7 @@ export default async function ScoringSheetPage({
         ) : null}
         {curWin.state === "closed" ? (
           <Notice>
-            Scoring closed on {formatWhen(marksOpen ? cycle.stage2_deadline : scoringDeadlineFor(cycle, current))}. Read-only
+            Scoring closed on {formatWhen(marksOpen || nmtLate ? cycle.stage2_deadline : scoringDeadlineFor(cycle, current))}. Read-only
             mode.
           </Notice>
         ) : curWin.state === "over" ? (

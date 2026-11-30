@@ -9,7 +9,7 @@ import {
   nominationsForDuty,
   type AwardState,
 } from "@/lib/recognitions/data";
-import { marksHiddenFrom, marksPrivacyText, mentorMarksOpen, mentorRescoreOpen, scoreSight } from "@/lib/recognitions/sight";
+import { marksHiddenFrom, marksPrivacyText, mentorMarksOpen, nmtLateMarksOpen, mentorRescoreOpen, scoreSight } from "@/lib/recognitions/sight";
 import {
   addableForDuty,
   askNmtToAddNote,
@@ -83,6 +83,8 @@ export default async function MySheetsPage() {
       const rescore = mentorRescoreOpen(state);
       // Director, 16 Nov 15:1x: a Mentor's unsubmitted marks stay open in Stage 2 on every recognition.
       const marksOpen = mentorMarksOpen(state) && !isPast(state.cycle.stage2_deadline);
+      // Piyush 30 Nov 21:57: an NMT member's missing marks reopen until the close.
+      const nmtLate = duty.layer === "nmt" && nmtLateMarksOpen(state);
       const addWin = evaluatorAddWindow(state, formatWhen, duty.layer);
       const addable = addWin.open ? await addableForDuty(state, duty) : null;
       // Who can add a missed chapter, and when (Piyush 28 Oct): said plainly while it still matters.
@@ -113,7 +115,7 @@ export default async function MySheetsPage() {
         total: visible.length,
         submitted: submittedIds.size,
         nlOpen,
-        extra: { sight, rescore, marksOpen, addable, addNote, pendingItems, mineAdded },
+        extra: { sight, rescore, marksOpen, nmtLate, addable, addNote, pendingItems, mineAdded },
       };
     })
   );
@@ -188,12 +190,14 @@ export default async function MySheetsPage() {
                       re-evaluation {nlOpen === 1 ? "is" : "are"} waiting for your marks. Score by{" "}
                       {formatWhen(state.cycle.reevaluation_deadline)}.
                     </Notice>
-                  ) : extra?.marksOpen && duty.layer === "rm" && submitted < total && state.phase === "stage2" ? (
+                  ) : ((extra?.marksOpen && duty.layer === "rm" && state.phase === "stage2") || extra?.nmtLate) &&
+                    submitted < total ? (
                     <Notice tone="alert">
                       Stage 2 has started. You can still give the marks missing from your sheet until{" "}
                       {formatWhen(state.cycle.stage2_deadline)}; they count once you submit.
                     </Notice>
-                  ) : win?.state === "over" && !(extra?.marksOpen && duty.layer === "rm" && submitted < total) ? (
+                  ) : win?.state === "over" &&
+                    !(((extra?.marksOpen && duty.layer === "rm") || extra?.nmtLate) && submitted < total) ? (
                     <Notice>Stage 1 is over for this recognition. Your sheet is read-only.</Notice>
                   ) : null}
                   {total === 0 ? (
@@ -201,7 +205,7 @@ export default async function MySheetsPage() {
                   ) : null}
                   <div>
                     <Link href={`/recognitions/score/${duty.id}`} className="rx-btn">
-                      {(win?.state === "open" && submitted < total) || nlOpen > 0 || (extra?.marksOpen && duty.layer === "rm" && submitted < total)
+                      {(win?.state === "open" && submitted < total) || nlOpen > 0 || (((extra?.marksOpen && duty.layer === "rm") || extra?.nmtLate) && submitted < total)
                         ? "Open my sheet"
                         : "View my sheet"}{" "}
                       <IconArrowRight size={16} />

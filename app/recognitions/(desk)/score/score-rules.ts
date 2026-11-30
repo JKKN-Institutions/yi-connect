@@ -63,18 +63,23 @@ export function scoringDeadlineFor(
  * Stage 2 deadline via dutyScoringWindow) a Mentor may still give or
  * resubmit ANY mark they haven't submitted: never given, a draft, or one a
  * send-back reopened. A submitted mark stays frozen (actions/score.ts and
- * the DB trigger). NMT marks and flags stay locked. A chapter National
- * Leadership added keeps its own window.
+ * the DB trigger). Flags stay locked. A chapter National Leadership added
+ * keeps its own window. NMT marks: locked, except while nmtLateOpen
+ * (sight.ts nmtLateMarksOpen, Piyush 30 Nov 21:57): an NMT member may then
+ * give or submit any mark they haven't submitted.
  */
 export function stage2LocksMark(input: {
   stage2UnlockedAt: string | null;
   nomination: { origin?: NominationOrigin | null };
   duty: { layer: "rm" | "nmt" };
   rescoreOpen: boolean;
+  /** sight.ts nmtLateMarksOpen: an NMT member's missing marks are open. */
+  nmtLateOpen: boolean;
   /** true for a mark; false for a flag (recommend / approve). */
   mark: boolean;
 }): boolean {
   if (!input.stage2UnlockedAt || isNlAdded(input.nomination)) return false;
+  if (input.mark && input.duty.layer === "nmt" && input.nmtLateOpen) return false;
   return !(input.mark && input.duty.layer === "rm" && input.rescoreOpen);
 }
 
@@ -95,9 +100,13 @@ export function dutyScoringWindow(
   cycle: Pick<CycleRow, "stage1_deadline" | "stage2_deadline" | "reevaluation_deadline">,
   nomination: { origin?: NominationOrigin | null },
   duty: { layer: "rm" | "nmt" },
-  rescoreOpen: boolean
+  rescoreOpen: boolean,
+  /** sight.ts nmtLateMarksOpen (Piyush 30 Nov 21:57). */
+  nmtLateOpen: boolean
 ): ScoringWindow {
   const base = nominationScoringWindow(phase, cycle, nomination);
-  if (duty.layer !== "rm" || !rescoreOpen || base.state === "open") return base;
+  if (base.state === "open") return base;
+  const late = (duty.layer === "rm" && rescoreOpen) || (duty.layer === "nmt" && nmtLateOpen);
+  if (!late) return base;
   return isPast(cycle.stage2_deadline) ? { state: "closed" } : { state: "open" };
 }

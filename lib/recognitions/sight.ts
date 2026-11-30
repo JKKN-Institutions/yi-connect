@@ -34,7 +34,7 @@
  */
 
 import type { AwardState } from "./data";
-import { MENTOR_MARKS_CLOSE_AT } from "./constants";
+import { MENTOR_MARKS_CLOSE_AT, NMT_LATE_MARKS_CLOSE_AT, NMT_LATE_MARKS_ENABLED } from "./constants";
 import { isPast } from "./phase";
 import type { CycleRow, EvaluatorRow } from "./types";
 
@@ -80,6 +80,21 @@ export function mentorMarksOpen(state: State): boolean {
     !isPast(MENTOR_MARKS_CLOSE_AT) &&
     state.completeness.rm.submitted < state.completeness.rm.required &&
     (state.phase === "stage2" || mentorRescoreOpen(state))
+  );
+}
+
+/**
+ * Piyush 30 Nov 21:57 + the Director: an NMT member may finish the marks still
+ * missing from their sheet on any recognition National Leadership has not
+ * approved, until NMT_LATE_MARKS_CLOSE_AT or the Stage 2 deadline. Before
+ * Stage 2 the normal Stage 1 window applies, so this only matters after it.
+ */
+export function nmtLateMarksOpen(state: Pick<State, "phase" | "cycle">): boolean {
+  return (
+    NMT_LATE_MARKS_ENABLED &&
+    !isPast(NMT_LATE_MARKS_CLOSE_AT) &&
+    !isPast(state.cycle.stage2_deadline) &&
+    (state.phase === "stage2" || state.phase === "governance" || state.phase === "reevaluation")
   );
 }
 

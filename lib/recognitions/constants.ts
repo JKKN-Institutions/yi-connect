@@ -290,6 +290,18 @@ export const MENTOR_SENDBACK_CLOSED =
 export const MENTOR_MARKS_CLOSE_AT = "2026-11-20T23:59:00+05:30";
 
 /**
+ * Piyush, 30 Nov 21:57: "Can we allow the other nmt to finish pending scoring";
+ * the Director chose (30 Nov 22:1x) to open it for every NMT member, not only
+ * Learning. An NMT member may give and submit any mark still missing from
+ * their sheet (marks only, never flags; a submitted mark stays frozen) on any
+ * recognition National Leadership has not approved, until this time or the
+ * Stage 2 deadline, whichever comes first. Moving the Stage 2 deadline later
+ * does not extend it. false = NMT marks locked again (the 5 Nov rule).
+ */
+export const NMT_LATE_MARKS_ENABLED = true;
+export const NMT_LATE_MARKS_CLOSE_AT = "2026-12-01T23:59:00+05:30";
+
+/**
  * Piyush, 28 Oct 11:05: an evaluator's home chapter is recorded and flagged
  * wherever their marks appear, but they still score it. False = home
  * chapters never hide a nomination; true restores the old rule that an

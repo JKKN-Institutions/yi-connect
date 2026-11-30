@@ -12,7 +12,7 @@ import { MAX_PARAM, PARAM_KEYS, PART_A_MAX, WORDS } from "@/lib/recognitions/con
 import type { ActionResult, NominationRow, ScoreParams, ScoreRow } from "@/lib/recognitions/types";
 import { formatWhen } from "@/app/recognitions/_ui/primitives";
 import { dutyScoringWindow, scoringDeadlineFor, stage2LocksMark } from "@/app/recognitions/(desk)/score/score-rules";
-import { mentorMarksOpen } from "@/lib/recognitions/sight";
+import { mentorMarksOpen, nmtLateMarksOpen } from "@/lib/recognitions/sight";
 import type { FlagInput, SaveScoreInput } from "@/app/recognitions/(desk)/score/score-types";
 
 // Hard character caps so a single giant "word" can't slip past the word count.
@@ -47,12 +47,14 @@ async function loadContext(
   // give or resubmit any unsubmitted mark (not flags) in Stage 2 (and after a
   // send-back) until the leader submits the ranking or the Stage 2 deadline.
   const rescore = mentorMarksOpen(state);
+  const nmtLate = duty.layer === "nmt" && nmtLateMarksOpen(state);
   if (
     stage2LocksMark({
       stage2UnlockedAt: state.award.stage2_unlocked_at,
       nomination: nomination ?? {},
       duty,
       rescoreOpen: rescore,
+      nmtLateOpen: nmtLate,
       mark: opts.scoreWrite,
     })
   ) {
@@ -61,7 +63,7 @@ async function loadContext(
   // Per nomination: a chapter National Leadership added is scored during
   // re-evaluation (recognitions_03); everything else in Stage 1 only.
   // recognitions_05: a Mentor's sheet reopens after the NMT leader's send-back.
-  const win = dutyScoringWindow(state.phase, state.cycle, nomination ?? {}, duty, rescore);
+  const win = dutyScoringWindow(state.phase, state.cycle, nomination ?? {}, duty, rescore, nmtLate);
   if (win.state === "notYet") {
     return {
       ok: false,
@@ -73,7 +75,7 @@ async function loadContext(
   if (win.state === "closed") {
     return {
       ok: false,
-      error: `Scoring closed on ${formatWhen(rescore && duty.layer === "rm" ? state.cycle.stage2_deadline : scoringDeadlineFor(state.cycle, nomination ?? {}))}.`,
+      error: `Scoring closed on ${formatWhen((rescore && duty.layer === "rm") || nmtLate ? state.cycle.stage2_deadline : scoringDeadlineFor(state.cycle, nomination ?? {}))}.`,
     };
   }
   if (win.state === "over") {

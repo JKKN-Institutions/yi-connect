@@ -307,13 +307,20 @@ export async function registerDelegate(
   const { data: editionRow } = await svc
     .schema("future")
     .from("editions")
-    .select("id")
-    .eq("slug", "2026")
+    .select("id, name")
+    // The current edition, not a fixed year: sign-ups follow the edition a
+    // platform admin made current (2026-12-09, Future 7.0 setup). Fails
+    // closed when no edition is current.
+    .eq("is_active", true)
     .maybeSingle();
   if (!editionRow) {
-    return { ok: false, error: "No active edition. Try again later." };
+    return {
+      ok: false,
+      error: "Registration is not open right now: no edition is current. Try again later.",
+    };
   }
   const editionId = (editionRow as { id: string }).id;
+  const editionName = (editionRow as { name: string }).name;
 
   // Abuse guard — per-IP cap, platform-wide burst breaker, and (once keys are
   // set) a Turnstile bot challenge. Placed immediately after the edition lookup
@@ -341,7 +348,7 @@ export async function registerDelegate(
     return {
       ok: false,
       error:
-        "This email is already registered for the 2026 edition. Contact your chapter admin if you need help.",
+        `This email is already registered for ${editionName}. Contact your chapter admin if you need help.`,
     };
   }
 
@@ -357,7 +364,7 @@ export async function registerDelegate(
     return {
       ok: false,
       error:
-        "This mobile number is already registered for the 2026 edition. Contact your chapter admin if you need help.",
+        `This mobile number is already registered for ${editionName}. Contact your chapter admin if you need help.`,
     };
   }
 
@@ -453,7 +460,7 @@ export async function registerDelegate(
       return {
         ok: false,
         error:
-          "This email is already registered for the 2026 edition. Contact your chapter admin if you need help.",
+          `This email is already registered for ${editionName}. Contact your chapter admin if you need help.`,
       };
     }
     return {

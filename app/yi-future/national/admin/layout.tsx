@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/yi-future/supabase/server";
 import { AdminShell, type NavItem } from "@/components/yi-future/admin/AdminShell";
 import { isCurrentUserFutureAdmin } from "@/app/yi-future/actions/national-admins";
+import { resolveRmScope } from "@/lib/yi-future/auth/rm-scope";
 import { GuideLauncher, OnboardingLauncher } from "@/components/yi-future/guide";
 import { GUIDES } from "@/lib/yi-future/guide/content";
 import { getCompletedSteps, logGuideEvent } from "@/lib/yi-future/guide/actions";
@@ -63,7 +64,15 @@ export default async function NationalAdminLayout({
   // actions are separately gated by the STRICT requirePlatformAdmin /
   // isCurrentUserPlatformAdmin.
   const { isAdmin } = await isCurrentUserFutureAdmin();
-  if (!isAdmin) redirect("/yi-future/chapter");
+  if (!isAdmin) {
+    // A Regional Manager (future_rm) is not a national admin: send them to
+    // their own zone view, which explains any problem with their role.
+    const rm = await resolveRmScope();
+    if (rm.status === "ok" || rm.status === "no_zone") {
+      redirect("/yi-future/regional");
+    }
+    redirect("/yi-future/chapter");
+  }
 
   const completed = await getCompletedSteps("national");
 

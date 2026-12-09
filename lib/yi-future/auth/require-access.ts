@@ -32,6 +32,9 @@ export type FutureAccess = {
   chapterIds: string[];
 };
 
+// `future_rm` (Regional Manager) is deliberately NOT here or in any chapter
+// set: RMs are view-only and zone-scoped through lib/yi-future/auth/rm-scope.ts,
+// so every admin action below refuses them.
 const FUTURE_NATIONAL_ROLES = new Set([
   "future_admin",
   "future_super_admin",

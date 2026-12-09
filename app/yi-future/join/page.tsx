@@ -52,16 +52,22 @@ export default async function JoinPage() {
     .schema("future")
     .from("editions")
     .select("id")
-    .eq("slug", "2026")
+    // The current edition, not a fixed year (2026-12-09, Future 7.0 setup).
+    .eq("is_active", true)
     .maybeSingle();
   const regWindow = edition
     ? await getRegistrationWindow((edition as { id: string }).id)
     : null;
-  const chapters = regWindow
-    ? allChapters.filter((c) => isChapterOpenForRegistration(regWindow, c.id))
-    : allChapters;
+  // No current edition = registration closed (fail closed): registerDelegate
+  // refuses the same case server-side.
+  const chapters = !edition
+    ? []
+    : regWindow
+      ? allChapters.filter((c) => isChapterOpenForRegistration(regWindow, c.id))
+      : allChapters;
   const someClosed = regWindow?.closedGlobally === true && chapters.length > 0;
-  const allClosed = regWindow?.closedGlobally === true && chapters.length === 0;
+  const allClosed =
+    !edition || (regWindow?.closedGlobally === true && chapters.length === 0);
 
   if (allClosed) {
     return (

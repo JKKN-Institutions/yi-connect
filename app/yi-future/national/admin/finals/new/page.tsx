@@ -15,11 +15,26 @@ export default async function NewNationalFinalsPage() {
   const { data: edition } = await svc
     .schema("future")
     .from("editions")
-    .select("id")
-    .eq("slug", "2026")
+    .select("id, name")
+    // The current edition, not a fixed year (2026-12-09, Future 7.0 setup).
+    .eq("is_active", true)
     .maybeSingle();
-  if (!edition) redirect("/yi-future/national/admin");
+  if (!edition) {
+    return (
+      <FormLayout
+        title="New national finals"
+        subtitle="No edition is current, so national finals cannot be created yet."
+        backHref="/yi-future/national/admin/editions"
+      >
+        <p className="text-sm text-navy/70">
+          A platform admin must make an edition current on the Editions page
+          first.
+        </p>
+      </FormLayout>
+    );
+  }
   const editionId = (edition as { id: string }).id;
+  const editionName = (edition as { name: string }).name;
 
   async function action(formData: FormData) {
     "use server";
@@ -37,7 +52,7 @@ export default async function NewNationalFinalsPage() {
           label="Event name"
           name="name"
           required
-          placeholder="Yi YUVA Future 6.0 — National Finals 2026"
+          placeholder={`Yi YUVA ${editionName} — National Finals`}
         />
         <Field
           label="Tagline"

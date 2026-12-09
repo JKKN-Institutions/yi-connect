@@ -47,10 +47,14 @@ export async function createEdition(formData: FormData): Promise<ActionResult> {
       kickoff_date,
       current_stage: "announcement" as EditionStage,
       is_active: false,
-    });
+      // A new edition never opens sign-ups by default. Registration is
+      // opened deliberately from the registration screen once dates and
+      // tracks are set (2026-12-09, Future 7.0 setup).
+      registration_closed: true,
+    } as never);
   if (error) return { ok: false, error: safeError(error.message, "editions.createEdition") };
 
-  revalidatePath("/national/admin/editions");
+  revalidatePath("/yi-future/national/admin/editions");
   redirect("/yi-future/national/admin/editions");
 }
 
@@ -101,7 +105,7 @@ export async function updateEdition(
     .eq("id", id);
   if (error) return { ok: false, error: safeError(error.message, "editions.updateEdition") };
 
-  revalidatePath("/national/admin/editions");
+  revalidatePath("/yi-future/national/admin/editions");
   redirect("/yi-future/national/admin/editions");
 }
 
@@ -109,25 +113,25 @@ export async function updateEdition(
 export async function setActiveEdition(id: string): Promise<ActionResult> {
   await requireAdmin();
   await requirePlatformAdmin();
+  if (!id) return { ok: false, error: "No edition was chosen." };
   const svc = await createServiceClient();
 
-  // Deactivate all then activate target
-  const { error: e1 } = await svc
-    .schema("future")
-    .from("editions")
-    .update({ is_active: false })
-    .neq("id", "00000000-0000-0000-0000-000000000000");
-  if (e1) return { ok: false, error: safeError(e1.message, "editions.setActiveEdition") };
+  // One database call flips every edition at once (never zero or two
+  // current editions) and carries chapter chairs into the new edition.
+  // See supabase/migrations/20261209210000_future_set_active_edition.sql.
+  const { error } = await (svc.schema("future") as any).rpc(
+    "set_active_edition",
+    { p_id: id }
+  );
+  if (error) {
+    return {
+      ok: false,
+      error: safeError(error.message, "editions.setActiveEdition"),
+    };
+  }
 
-  const { error: e2 } = await svc
-    .schema("future")
-    .from("editions")
-    .update({ is_active: true })
-    .eq("id", id);
-  if (e2) return { ok: false, error: safeError(e2.message, "editions.setActiveEdition") };
-
-  revalidatePath("/national/admin/editions");
-  return { ok: true, message: "Edition activated." };
+  revalidatePath("/yi-future", "layout");
+  return { ok: true, message: "Edition is now current." };
 }
 
 // ─── SET STAGE ──────────────────────────────────────────────────────
@@ -151,6 +155,6 @@ export async function setEditionStage(
     .from("edition_stage_log")
     .insert({ edition_id: id, to_stage: stage });
 
-  revalidatePath("/national/admin/editions");
+  revalidatePath("/yi-future/national/admin/editions");
   return { ok: true, message: `Stage set to ${stage}.` };
 }

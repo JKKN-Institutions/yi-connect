@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createServiceClient } from "@/lib/yi-future/supabase/server";
-import { setActiveEdition } from "@/app/yi-future/actions/editions";
 import { isCurrentUserPlatformAdmin } from "@/app/yi-future/actions/national-admins";
+import { SetActiveEditionButton } from "./SetActiveEditionButton";
 
 type EditionRow = {
   id: string;
@@ -23,17 +23,12 @@ async function getEditions(): Promise<EditionRow[]> {
   return (data as unknown as EditionRow[]) ?? [];
 }
 
-async function activate(formData: FormData) {
-  "use server";
-  const id = String(formData.get("id") ?? "");
-  await setActiveEdition(id);
-}
-
 export default async function EditionsPage() {
   const [editions, { isPlatform }] = await Promise.all([
     getEditions(),
     isCurrentUserPlatformAdmin(),
   ]);
+  const currentName = editions.find((e) => e.is_active)?.name ?? null;
 
   return (
     <div className="space-y-6">
@@ -127,15 +122,11 @@ export default async function EditionsPage() {
                         Active
                       </span>
                     ) : isPlatform ? (
-                      <form action={activate}>
-                        <input type="hidden" name="id" value={e.id} />
-                        <button
-                          type="submit"
-                          className="text-xs text-navy/60 hover:text-yi-gold font-semibold"
-                        >
-                          Set active
-                        </button>
-                      </form>
+                      <SetActiveEditionButton
+                        id={e.id}
+                        name={e.name}
+                        currentName={currentName}
+                      />
                     ) : (
                       <span className="text-xs text-navy/30">—</span>
                     )}

@@ -374,7 +374,7 @@ function handleYiFutureAuth(
   }
 
   // OAuth-gated admin paths.
-  const adminPaths = ['/yi-future/chapter', '/yi-future/host']
+  const adminPaths = ['/yi-future/chapter', '/yi-future/host', '/yi-future/regional']
   const isAdminPath =
     adminPaths.some(p => pathname === p || pathname.startsWith(p + '/')) || isNationalAdmin
 

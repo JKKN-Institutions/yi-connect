@@ -10,12 +10,12 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: "#000066" };
 
-const SWAP = `(function(){var l=document.querySelector('link[rel="manifest"]');if(l)l.setAttribute('href','/rural/manifest.webmanifest');var m=document.querySelector('meta[name="apple-mobile-web-app-title"]');if(m)m.setAttribute('content','Yi RI');})();`;
+const SWAP = `(function(){document.querySelectorAll('link[rel="manifest"]').forEach(function(l,i){if(i===0)l.setAttribute('href','/rural/manifest.webmanifest');else l.remove();});var m=document.querySelector('meta[name="apple-mobile-web-app-title"]');if(m)m.setAttribute('content','Yi RI');})();`;
 
 export default function RuralLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="ri-root">
-      {/* The site-wide app/manifest.ts link wins over metadata.manifest, so point this area at its own app details. */}
+      {/* The site-wide app/manifest.ts link is also on the page; keep one link, pointing at this area's own app details. */}
       <script dangerouslySetInnerHTML={{ __html: SWAP }} />
       {children}
     </div>

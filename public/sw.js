@@ -47,10 +47,14 @@ const OWN_CACHES = [PAGES, STATIC, ASSETS];
 // shares the same pathname), so client-side navigation is covered too.
 //   • /yip/dashboard/events/<id>/control   — organiser live control panel
 //   • /yip/event/<id>/display              — public projector view
+//   • /rural/*                             — RI tracker: entrepreneurs' names, phones and
+//                                            incomes must never stay on a (shared) phone,
+//                                            and a removed role must not see old pages
 function isLiveOnly(pathname) {
   return (
     /^\/yip\/dashboard\/events\/[^/]+\/control(?:\/.*)?$/.test(pathname) ||
-    /^\/yip\/event\/[^/]+\/display(?:\/.*)?$/.test(pathname)
+    /^\/yip\/event\/[^/]+\/display(?:\/.*)?$/.test(pathname) ||
+    /^\/rural(?:\/.*)?$/.test(pathname)
   );
 }
 

@@ -49,11 +49,6 @@ const serwist = new Serwist({
         sameOrigin && /\/yip\/me\/(chat|committee)(\/.*)?$/.test(url.pathname),
       handler: new NetworkOnly(),
     },
-    {
-      // RI tracker: never keep signed-in pages (names, phones, incomes) on the phone.
-      matcher: ({ url, sameOrigin }) => sameOrigin && /^\/rural(\/|$)/.test(url.pathname),
-      handler: new NetworkOnly(),
-    },
     ...defaultCache,
   ]
 })

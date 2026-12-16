@@ -92,7 +92,9 @@ async function cookiesFor(email) {
   const p = await ctx.newPage();
   await ctx.grantPermissions(["notifications"], { origin: BASE });
   await p.goto(`${BASE}/rural/chapter`);
-  ok((await p.locator("link[rel=manifest]").getAttribute("href")) === "/rural/manifest.webmanifest", "RI pages point the phone to the Yi RI app details");
+  await p.waitForTimeout(1000);
+  const links = await p.evaluate(() => [...document.querySelectorAll("link[rel=manifest]")].map((l) => l.getAttribute("href")));
+  ok(links.length > 0 && links.every((h) => h === "/rural/manifest.webmanifest"), `RI pages point the phone only to the Yi RI app details (${links.length} link(s))`);
   ok(await seen(p.locator("[data-app-card]")), "signed-in chapter page shows the 'Yi RI on your phone' card");
   const swOk = await p.evaluate(async () => { const r = await Promise.race([navigator.serviceWorker.ready, new Promise((x) => setTimeout(() => x(null), 20000))]); return !!r?.active; });
   ok(swOk, "the offline worker is installed and running");

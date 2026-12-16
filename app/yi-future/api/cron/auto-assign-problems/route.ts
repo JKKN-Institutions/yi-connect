@@ -20,7 +20,15 @@
  *
  * Idempotent: a team already assigned a problem is skipped.
  *
- * Auth: requires header X-Cron-Secret matching process.env.CRON_SECRET.
+ * Guards (Future 6.0 bug audit, row 35, when this was first scheduled):
+ *   - Does nothing unless a national admin has set the edition's
+ *     `team_picks_deadline` and it has passed. No edition has one set.
+ *   - Only problems of THIS edition (via tracks.edition_id): two editions
+ *     have active problems at the same time.
+ *   - Locked (is_frozen) teams are never changed.
+ *
+ * Auth: Vercel Cron's `Authorization: Bearer <CRON_SECRET>`, or header
+ * X-Cron-Secret, same as lock-teams.
  *
  * Returns JSON:
  *   { editions_processed, teams_auto_assigned, teams_skipped, errors }
@@ -28,6 +36,10 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/yi-future/supabase/server";
+import { fetchAllRows } from "@/lib/pagination";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -68,7 +80,10 @@ type TeamCountRow = {
 function isAuthorized(request: NextRequest): boolean {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) return false;
-  return request.headers.get("x-cron-secret") === cronSecret;
+  return (
+    request.headers.get("x-cron-secret") === cronSecret ||
+    request.headers.get("authorization") === `Bearer ${cronSecret}`
+  );
 }
 
 function pickProblemForTeam(
@@ -126,37 +141,52 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const errors: { team_id: string; error: string }[] = [];
 
   for (const edition of dueEditions) {
-    // 2. Unassigned teams in this edition.
-    const { data: teams } = await svc
-      .schema("future")
-      .from("teams")
-      .select("id, team_name, chapter_id, edition_id, captain_id")
-      .eq("edition_id", edition.id)
-      .is("problem_statement_id", null);
-
-    const unassigned = (teams as UnassignedTeam[] | null) ?? [];
+    // 2. Unassigned, unlocked teams in this edition (paged past the
+    //    1,000-row cap: Future 6.0 has 2,900+ teams).
+    const unassigned = await fetchAllRows<UnassignedTeam>((from, to) =>
+      svc
+        .schema("future")
+        .from("teams")
+        .select("id, team_name, chapter_id, edition_id, captain_id")
+        .eq("edition_id", edition.id)
+        .is("problem_statement_id", null)
+        .eq("is_frozen", false)
+        .order("id", { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{
+        data: UnassignedTeam[] | null;
+        error: unknown;
+      }>
+    );
     if (unassigned.length === 0) continue;
 
-    // 3. Active problems with track slugs.
+    // 3. Active problems of THIS edition, with track slugs.
     const { data: problems } = await svc
       .schema("future")
       .from("problem_statements")
-      .select("id, title, track_id, tracks(slug)")
-      .eq("is_active", true);
+      .select("id, title, track_id, tracks!inner(slug, edition_id)")
+      .eq("is_active", true)
+      .eq("tracks.edition_id", edition.id);
 
     const allProblems = (problems as unknown as ProblemRow[]) ?? [];
     if (allProblems.length === 0) continue;
 
-    // 4. Current per-chapter counts (for load-balancing).
-    const { data: existing } = await svc
-      .schema("future")
-      .from("teams")
-      .select("problem_statement_id, chapter_id")
-      .eq("edition_id", edition.id)
-      .not("problem_statement_id", "is", null);
+    // 4. Current per-chapter counts (for load-balancing), paged.
+    const existing = await fetchAllRows<TeamCountRow>((from, to) =>
+      svc
+        .schema("future")
+        .from("teams")
+        .select("problem_statement_id, chapter_id")
+        .eq("edition_id", edition.id)
+        .not("problem_statement_id", "is", null)
+        .order("id", { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{
+        data: TeamCountRow[] | null;
+        error: unknown;
+      }>
+    );
 
     const countsByChapter = new Map<string, Map<string, number>>();
-    for (const t of (existing as TeamCountRow[] | null) ?? []) {
+    for (const t of existing) {
       let m = countsByChapter.get(t.chapter_id);
       if (!m) {
         m = new Map();
@@ -166,18 +196,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     // 5. Captain preferred-track lookup.
+    //    In chunks: hundreds of ids in one .in() list overflow the request URL.
     const captainIds = unassigned.map((t) => t.captain_id).filter(Boolean) as string[];
-    const { data: captains } = captainIds.length
-      ? await svc
-          .schema("future")
-          .from("delegates")
-          .select("id, preferred_track_slug")
-          .in("id", captainIds)
-      : { data: [] };
-
     const captainById = new Map<string, DelegateLite>();
-    for (const c of (captains as DelegateLite[] | null) ?? []) {
-      captainById.set(c.id, c);
+    for (let i = 0; i < captainIds.length; i += 150) {
+      const { data: captains } = await svc
+        .schema("future")
+        .from("delegates")
+        .select("id, preferred_track_slug")
+        .in("id", captainIds.slice(i, i + 150));
+      for (const c of (captains as DelegateLite[] | null) ?? []) {
+        captainById.set(c.id, c);
+      }
     }
 
     // 6. Assign one by one.
@@ -209,7 +239,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             status: "problem_selected",
             updated_at: nowIso,
           })
-          .eq("id", team.id);
+          .eq("id", team.id)
+          // Re-check at write time: a team that picked or locked since the
+          // read above is left alone.
+          .is("problem_statement_id", null)
+          .eq("is_frozen", false);
 
         if (updErr) {
           errors.push({ team_id: team.id, error: updErr.message });

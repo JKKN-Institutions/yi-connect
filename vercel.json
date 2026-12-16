@@ -18,6 +18,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/yi-future/api/cron/auto-assign-problems",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/yip/api/cron/formation-drain-emails",
       "schedule": "*/5 * * * *"
     },

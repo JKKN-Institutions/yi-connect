@@ -1,6 +1,8 @@
 "use client";
 
+import { useContext } from "react";
 import { useFormStatus } from "react-dom";
+import { ResultFormPending } from "./ResultForm";
 
 export function SubmitButton({
   children,
@@ -13,7 +15,11 @@ export function SubmitButton({
   className?: string;
   disabled?: boolean;
 }) {
-  const { pending } = useFormStatus();
+  const { pending: formPending } = useFormStatus();
+  // Inside a ResultForm the send runs from onSubmit, which useFormStatus
+  // cannot see; the ResultForm says when it is busy instead.
+  const resultFormPending = useContext(ResultFormPending);
+  const pending = formPending || resultFormPending;
 
   return (
     <button

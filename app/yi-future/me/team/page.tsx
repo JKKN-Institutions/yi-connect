@@ -22,6 +22,7 @@ import { TEAM_SIZE_MIN, TEAM_SIZE_MAX } from "@/lib/yi-future/constants";
 import { isInviteExpired } from "@/lib/yi-future/invite-expiry";
 import { TrackIcon, trackIconText } from "@/components/yi-future/TrackIcon";
 import { SubmitButton } from "@/components/yi-future/SubmitButton";
+import { ResultForm } from "@/components/yi-future/ResultForm";
 
 type TeamView = {
   id: string;
@@ -290,33 +291,40 @@ export default async function MyTeamPage() {
   const problems = await getEditionProblems(team.edition_id);
   const trackBuckets = bucketByTrack(problems);
 
+  // Each action returns the server's answer so ResultForm can show it; these
+  // used to throw it away, so a refusal looked like a dead button.
   async function inviteAction(formData: FormData) {
     "use server";
     const toDelegateId = String(formData.get("to_delegate_id") ?? "");
-    await sendInvite({ teamId: team!.id, toDelegateId });
+    return sendInvite({ teamId: team!.id, toDelegateId });
   }
 
   async function pickProblemAction(formData: FormData) {
     "use server";
     const pid = String(formData.get("problem_id") ?? "");
-    await pickProblemAsDelegate(team!.id, pid);
+    if (!pid) {
+      return { ok: false as const, error: "Choose a problem above first." };
+    }
+    return pickProblemAsDelegate(team!.id, pid);
   }
 
   async function clearProblemAction() {
     "use server";
-    await clearProblemAsDelegate(team!.id);
+    return clearProblemAsDelegate(team!.id);
   }
 
   async function freezeAction() {
     "use server";
-    await freezeTeam(team!.id);
+    return freezeTeam(team!.id);
   }
 
   async function setLeaderAction(formData: FormData) {
     "use server";
     const newLeader = String(formData.get("leader_delegate_id") ?? "");
-    if (!newLeader) return;
-    await setLeader(team!.id, newLeader);
+    if (!newLeader) {
+      return { ok: false as const, error: "Pick a team member as leader first." };
+    }
+    return setLeader(team!.id, newLeader);
   }
 
   const leaderMember = team.team_members.find(
@@ -490,7 +498,11 @@ export default async function MyTeamPage() {
                     <CancelInviteButton inviteId={d.pendingInviteId} />
                   </span>
                 ) : (
-                  <form action={inviteAction}>
+                  <ResultForm
+                    action={inviteAction}
+                    className="text-right"
+                    feedbackClassName="mt-1 text-[11px] font-semibold max-w-[14rem]"
+                  >
                     <input type="hidden" name="to_delegate_id" value={d.id} />
                     <SubmitButton
                       pendingText="Sending..."
@@ -498,7 +510,7 @@ export default async function MyTeamPage() {
                     >
                       Invite
                     </SubmitButton>
-                  </form>
+                  </ResultForm>
                 )}
               </li>
             ))}
@@ -535,14 +547,18 @@ export default async function MyTeamPage() {
           <div className="flex items-start justify-between mb-3">
             <h3 className="text-sm font-bold text-navy">Problem statement</h3>
             {team.problem_statement_id && (isCaptain || isLeader) && (
-              <form action={clearProblemAction}>
-                <button
-                  type="submit"
+              <ResultForm
+                action={clearProblemAction}
+                className="text-right"
+                feedbackClassName="mt-1 text-[11px] font-semibold max-w-[14rem]"
+              >
+                <SubmitButton
+                  pendingText="Clearing..."
                   className="text-xs text-red-600/70 hover:text-red-600"
                 >
                   Re-pick
-                </button>
-              </form>
+                </SubmitButton>
+              </ResultForm>
             )}
           </div>
           {team.problem_statements ? (
@@ -563,7 +579,11 @@ export default async function MyTeamPage() {
               live.
             </p>
           ) : (
-            <form action={pickProblemAction} className="space-y-6">
+            <ResultForm
+              action={pickProblemAction}
+              className="space-y-6"
+              feedbackClassName="text-sm font-semibold text-right"
+            >
               <p className="text-sm text-navy/60">
                 Future 6.0 runs all 4 tracks at every chapter. Choose the one
                 problem your team will work on for the next 90 days from the full
@@ -641,7 +661,7 @@ export default async function MyTeamPage() {
                   Pick this problem
                 </SubmitButton>
               </div>
-            </form>
+            </ResultForm>
           )}
         </section>
       )}
@@ -669,7 +689,8 @@ export default async function MyTeamPage() {
             </span>
           </p>
           {!isFrozen && (
-            <form action={setLeaderAction} className="flex gap-2">
+            <ResultForm action={setLeaderAction}>
+              <div className="flex gap-2">
               <select
                 name="leader_delegate_id"
                 defaultValue={
@@ -690,7 +711,8 @@ export default async function MyTeamPage() {
               >
                 Change leader
               </SubmitButton>
-            </form>
+              </div>
+            </ResultForm>
           )}
           {isFrozen && (
             <p className="text-xs text-navy/50 italic">
@@ -747,14 +769,14 @@ export default async function MyTeamPage() {
                       This is final. Team members, captain, and problem statement
                       will all be locked. Continue?
                     </p>
-                    <form action={freezeAction} className="flex gap-2">
+                    <ResultForm action={freezeAction}>
                       <SubmitButton
                         pendingText="Locking..."
                         className="px-4 py-2 rounded-md bg-red-600 text-white text-sm font-bold hover:bg-red-700"
                       >
                         Yes, submit and lock
                       </SubmitButton>
-                    </form>
+                    </ResultForm>
                   </div>
                 )}
               </details>

@@ -30,6 +30,7 @@
  *   - Only problems of THIS edition (via tracks.edition_id): two editions
  *     have active problems at the same time.
  *   - Locked (is_frozen) teams are never changed.
+ *   - An edition whose current_stage is 'completed' is never touched.
  *
  * Auth: Vercel Cron's `Authorization: Bearer <CRON_SECRET>`, or header
  * X-Cron-Secret, same as lock-teams.
@@ -55,6 +56,7 @@ type Edition = {
   slug: string;
   name: string;
   team_picks_deadline: string | null;
+  current_stage: string | null;
 };
 
 type UnassignedTeam = {
@@ -127,7 +129,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const { data: editions, error: edErr } = await svc
     .schema("future")
     .from("editions")
-    .select("id, slug, name, team_picks_deadline" as never)
+    .select("id, slug, name, team_picks_deadline, current_stage" as never)
     .eq("is_active", true);
 
   if (edErr) {
@@ -136,7 +138,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   const dueEditions = ((editions as unknown as Edition[]) ?? []).filter(
-    (e) => e.team_picks_deadline && e.team_picks_deadline < nowIso
+    (e) =>
+      e.team_picks_deadline &&
+      e.team_picks_deadline < nowIso &&
+      // A finished edition is never touched, even if still marked active.
+      e.current_stage !== "completed"
   );
 
   if (dueEditions.length === 0) {

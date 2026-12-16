@@ -6,7 +6,10 @@
  * `problem_statement_id IS NULL` and auto-assigns each one a problem
  * statement.
  *
- * Algorithm per team:
+ * Algorithm per team (desk call 17 Dec, Director can change it):
+ *   0. If the team ranked problems (future.problem_preferences), take its
+ *      highest-ranked choice that is still an active problem of this
+ *      edition. Otherwise:
  *   1. Resolve captain's `preferred_track_slug` (if any).
  *   2. Pool active problem statements:
  *        - If captain has a preferred track → problems in that track.
@@ -72,6 +75,12 @@ type ProblemRow = {
   title: string;
   track_id: string;
   tracks: { slug: string } | null;
+};
+
+type PreferenceRow = {
+  team_id: string;
+  problem_statement_id: string;
+  rank: number;
 };
 
 type TeamCountRow = {
@@ -202,6 +211,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // 5. Captain preferred-track lookup.
     //    In chunks: hundreds of ids in one .in() list overflow the request URL.
     const captainIds = unassigned.map((t) => t.captain_id).filter(Boolean) as string[];
+    // 5b. Ranked choices, best first, per team (chunked like captains).
+    const teamIds = unassigned.map((t) => t.id);
+    const rankedByTeam = new Map<string, string[]>();
+    for (let i = 0; i < teamIds.length; i += 150) {
+      const { data: prefs } = await svc
+        .schema("future")
+        .from("problem_preferences" as never)
+        .select("team_id, problem_statement_id, rank")
+        .in("team_id", teamIds.slice(i, i + 150))
+        .order("rank", { ascending: true });
+      for (const r of (prefs as unknown as PreferenceRow[] | null) ?? []) {
+        const list = rankedByTeam.get(r.team_id) ?? [];
+        list.push(r.problem_statement_id);
+        rankedByTeam.set(r.team_id, list);
+      }
+    }
+    const problemById = new Map(allProblems.map((p) => [p.id, p]));
+
     const captainById = new Map<string, DelegateLite>();
     for (let i = 0; i < captainIds.length; i += 150) {
       const { data: captains } = await svc
@@ -220,8 +247,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         const captain = team.captain_id ? captainById.get(team.captain_id) : null;
         const preferredSlug = captain?.preferred_track_slug ?? null;
 
+        const rankedChoice =
+          (rankedByTeam.get(team.id) ?? [])
+            .map((id) => problemById.get(id))
+            .find((p): p is ProblemRow => Boolean(p)) ?? null;
+
         let pool: ProblemRow[];
-        if (preferredSlug) {
+        if (rankedChoice) {
+          pool = [rankedChoice];
+        } else if (preferredSlug) {
           pool = allProblems.filter((p) => p.tracks?.slug === preferredSlug);
           if (pool.length === 0) pool = allProblems; // fallback
         } else {

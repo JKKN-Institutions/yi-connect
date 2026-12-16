@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { RuralViewer } from "@/lib/rural/access";
+import { OfflineBar } from "./AppCard";
 
 export function DemoBanner() {
   return (
@@ -16,6 +17,7 @@ export function Shell({ v, children, back }: { v: RuralViewer; children: React.R
     <div className="mx-auto max-w-3xl pb-24">
       <header className="sticky top-0 z-10 bg-[#000066] text-white">
         {v.demo && <DemoBanner />}
+        <OfflineBar />
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <Link href={home} className="flex items-center gap-2">
             <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#FD7215] text-sm font-black">Yi</span>

@@ -1,21 +1,25 @@
 "use client";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
+import { useDraft } from "./Draft";
 import type { FormState } from "@/lib/rural/form-state";
 import { dict, tr, type Lang } from "@/lib/rural/i18n";
 
 type Props = {
+  draftKey: string;
   action: (prev: FormState, form: FormData) => Promise<FormState>;
   kinds: readonly { key: string; label: string; icon: string }[];
   stages: readonly { key: string; label: string }[];
   today: string; currentStage: string; lang: Lang;
 };
 
-export function LogForm({ action: act, kinds, stages, today, currentStage, lang }: Props) {
+export function LogForm({ draftKey, action: act, kinds, stages, today, currentStage, lang }: Props) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useDraft(draftKey, formRef);
   const t = dict(lang);
   const [state, action, pending] = useActionState(act, undefined);
   const [kind, setKind] = useState("");
   return (
-    <form onSubmit={(ev) => { ev.preventDefault(); const fd = new FormData(ev.currentTarget); startTransition(() => action(fd)); }} className="space-y-4">
+    <form ref={formRef} onSubmit={(ev) => { ev.preventDefault(); const fd = new FormData(ev.currentTarget); startTransition(() => action(fd)); }} className="space-y-4">
       <div>
         <div className="label">{t.kind}</div>
         <div className="grid grid-cols-2 gap-2">

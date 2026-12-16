@@ -3,6 +3,7 @@ import type { RuralViewer } from "@/lib/rural/access";
 import { chapterTotals, daysSince, isGap, listEntrepreneurs, type ChapterTotal } from "@/lib/rural/data";
 import { GAP_DAYS, rupees, STAGES } from "@/lib/rural/constants";
 import { NoAccess, Shell, Stat } from "./Shell";
+import { AppCard } from "./AppCard";
 
 const SORTS = {
   onboarded: { label: "Most signed up", key: (t: Row) => t.onboarded },
@@ -38,6 +39,7 @@ export async function NationalView({ v, sort }: { v: RuralViewer; sort?: string 
     <Shell v={v}>
       <h1 className="text-xl font-black text-[#000066]">India view</h1>
       <p className="mb-3 text-sm text-black/55">{v.demo ? "Made-up people, to show how it works." : "Every chapter\u2019s rural entrepreneurs, live."}</p>
+      {!v.demo && <AppCard />}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Entrepreneurs signed up" value={onboarded.toLocaleString("en-IN")} tone="saffron" />

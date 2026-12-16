@@ -10,6 +10,7 @@ import { readSession } from "@/app/yi-future/actions/auth";
 import { safeError } from "@/lib/yi-future/db-error";
 import { checkReviewFeedback } from "@/lib/yi-future/submission-review";
 import { insertRejectionNotice } from "@/lib/yi-future/submission-rejection-notice";
+import { checkDeliverablesAccess } from "@/lib/yi-future/deliverables-access";
 
 type DeliverablePhase = Database["future"]["Enums"]["deliverable_phase"];
 type SubmissionStatus = Database["future"]["Enums"]["submission_status"];
@@ -18,8 +19,9 @@ type SubmissionStatus = Database["future"]["Enums"]["submission_status"];
  * SECURITY: submission writes are STUDENT-facing and go through the service
  * client (RLS-bypassing), so the delegate identity MUST come from the signed
  * session cookie — a caller-supplied delegateId is attacker-controlled and is
- * ignored. Proves the session delegate actually belongs to `teamId` (a
- * team_members row, or the team's captain/leader for legacy rows).
+ * ignored. Proves the session delegate is CURRENTLY on `teamId` (a
+ * team_members row, or the captain of a team nobody has joined yet). The
+ * leader mark alone no longer counts: see lib/yi-future/deliverables-access.ts.
  */
 async function resolveTeamMemberSession(
   teamId: string
@@ -30,33 +32,13 @@ async function resolveTeamMemberSession(
   }
 
   const svc = await createServiceClient();
-  const { data: teamRow } = await svc
-    .schema("future")
-    .from("teams")
-    .select("id, captain_id, leader_delegate_id")
-    .eq("id", teamId)
-    .maybeSingle();
-  const team = teamRow as unknown as {
-    id: string;
-    captain_id: string | null;
-    leader_delegate_id: string | null;
-  } | null;
-  if (!team) return { error: "Team not found." };
-
-  if (
-    team.captain_id !== session.id &&
-    team.leader_delegate_id !== session.id
-  ) {
-    const { data: member } = await svc
-      .schema("future")
-      .from("team_members")
-      .select("delegate_id")
-      .eq("team_id", teamId)
-      .eq("delegate_id", session.id)
-      .maybeSingle();
-    if (!member) {
-      return { error: "You must be on this team to submit deliverables." };
+  const access = await checkDeliverablesAccess(svc, teamId, session.id);
+  if (!access.ok) {
+    if (access.reason === "no_team") return { error: "Team not found." };
+    if (access.reason === "lookup_failed") {
+      return { error: "Could not check your team just now. Please try again." };
     }
+    return { error: "You must be on this team to submit deliverables." };
   }
 
   return { delegateId: session.id };

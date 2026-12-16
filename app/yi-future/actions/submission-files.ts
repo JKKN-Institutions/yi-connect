@@ -41,6 +41,7 @@ import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/yi-future/supabase/server";
 import { readSession } from "@/app/yi-future/actions/auth";
 import { safeError } from "@/lib/yi-future/db-error";
+import { checkDeliverablesAccess } from "@/lib/yi-future/deliverables-access";
 import {
   ACCEPTED_UPLOAD_TYPES,
   MAX_UPLOAD_BYTES,
@@ -101,30 +102,13 @@ async function resolveMemberAndSubmission(
   const sub = subRaw as { id: string; team_id: string; status: string } | null;
   if (!sub) return { error: "That submission no longer exists — reload the page." };
 
-  const { data: teamRaw } = await svc
-    .schema("future")
-    .from("teams")
-    .select("id, captain_id, leader_delegate_id")
-    .eq("id", sub.team_id)
-    .maybeSingle();
-  const team = teamRaw as unknown as {
-    id: string;
-    captain_id: string | null;
-    leader_delegate_id: string | null;
-  } | null;
-  if (!team) return { error: "Team not found." };
-
-  if (team.captain_id !== session.id && team.leader_delegate_id !== session.id) {
-    const { data: member } = await svc
-      .schema("future")
-      .from("team_members")
-      .select("delegate_id")
-      .eq("team_id", sub.team_id)
-      .eq("delegate_id", session.id)
-      .maybeSingle();
-    if (!member) {
-      return { error: "You must be on this team to attach a file." };
+  const access = await checkDeliverablesAccess(svc, sub.team_id, session.id);
+  if (!access.ok) {
+    if (access.reason === "no_team") return { error: "Team not found." };
+    if (access.reason === "lookup_failed") {
+      return { error: "Could not check your team just now. Please try again." };
     }
+    return { error: "You must be on this team to attach a file." };
   }
 
   return { delegateId: session.id, teamId: sub.team_id, status: sub.status };

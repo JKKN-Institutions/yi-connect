@@ -10,50 +10,43 @@ export const metadata: Metadata = {
 export default async function ThankYouPage({
   searchParams,
 }: {
-  searchParams: Promise<{ email?: string; code?: string; returning?: string }>;
+  searchParams: Promise<{ chapter?: string; returning?: string }>;
 }) {
-  const { email, code, returning } = await searchParams;
-  const cleanEmail = email?.trim();
-  const accessCode = code?.trim();
+  // The access code is deliberately NOT read from the URL any more: it was
+  // shown on screen right after sign-up (from the server's response), and a
+  // code in the URL leaks into browser history and logs. Old links that still
+  // carry ?code= / ?email= are ignored.
+  const { chapter, returning } = await searchParams;
+  const chapterId = chapter?.trim();
   const isReturning = returning === "1";
 
-  /* ── Look up chapter chair contact from access code ── */
+  /* ── Look up chapter chair contact from the (non-secret) chapter id ── */
   let chapterName: string | null = null;
   let chairName: string | null = null;
   let chairEmail: string | null = null;
   let chairMobile: string | null = null;
 
-  if (accessCode) {
+  if (chapterId && /^[0-9a-f-]{36}$/i.test(chapterId)) {
     try {
       const svc = await createServiceClient();
-      const { data: delegate } = await svc
-        .schema("future")
-        .from("delegates")
-        .select("chapter_id")
-        .eq("access_code", accessCode)
+      const { data: chapter } = await svc
+        .schema("yi")
+        .from("chapters")
+        .select("name, chair_name, chair_email, chair_mobile")
+        .eq("id", chapterId)
         .maybeSingle();
 
-      if (delegate) {
-        const chapterId = (delegate as unknown as { chapter_id: string }).chapter_id;
-        const { data: chapter } = await svc
-          .schema("yi")
-          .from("chapters")
-          .select("name, chair_name, chair_email, chair_mobile")
-          .eq("id", chapterId)
-          .maybeSingle();
-
-        if (chapter) {
-          const ch = chapter as unknown as {
-            name: string;
-            chair_name: string | null;
-            chair_email: string | null;
-            chair_mobile: string | null;
-          };
-          chapterName = ch.name;
-          chairName = ch.chair_name;
-          chairEmail = ch.chair_email;
-          chairMobile = ch.chair_mobile;
-        }
+      if (chapter) {
+        const ch = chapter as unknown as {
+          name: string;
+          chair_name: string | null;
+          chair_email: string | null;
+          chair_mobile: string | null;
+        };
+        chapterName = ch.name;
+        chairName = ch.chair_name;
+        chairEmail = ch.chair_email;
+        chairMobile = ch.chair_mobile;
       }
     } catch {
       // Silently fail — the contact card will show the generic fallback
@@ -89,28 +82,17 @@ export default async function ThankYouPage({
             </p>
           </div>
 
-          {/* Access code card */}
-          {accessCode && (
-            <div className="bg-gradient-to-br from-navy to-navy-dark rounded-lg p-6 sm:p-8 text-center">
-              <div className="text-[11px] font-semibold tracking-widest text-yi-gold uppercase mb-3">
-                Your access code
-              </div>
-              <div className="inline-block bg-white/10 border-2 border-yi-gold/50 rounded-xl px-6 sm:px-10 py-4">
-                <div className="text-3xl sm:text-5xl font-mono font-extrabold tracking-[0.3em] text-ivory select-all">
-                  {accessCode}
-                </div>
-              </div>
-              <div className="mt-4 space-y-1">
-                <p className="text-sm font-semibold text-yi-gold">
-                  Save this code — you&apos;ll need it to log in
-                </p>
-                <p className="text-xs text-ivory/60">
-                  Screenshot this page or write it down. This is your key to the
-                  Future 6.0 platform.
-                </p>
-              </div>
-            </div>
-          )}
+          {/* Access code reminder (the code itself was shown on the
+              previous screen; it is never carried in this page's URL) */}
+          <div className="bg-gradient-to-br from-navy to-navy-dark rounded-lg p-6 text-center">
+            <p className="text-sm font-semibold text-yi-gold">
+              Keep your 6-character access code safe — you need it to log in.
+            </p>
+            <p className="mt-1 text-xs text-ivory/70">
+              It was shown on the previous screen. After you log in you can see
+              it again on your home page. Lost it? Ask your chapter team below.
+            </p>
+          </div>
 
           {/* What happens next */}
           <div className="bg-white border border-navy/10 rounded-lg p-6 sm:p-8">
@@ -121,7 +103,7 @@ export default async function ThankYouPage({
               <Step
                 n={1}
                 title="Log in with your access code"
-                body="Use the 6-character code above to log in at any time. Your chapter admin will assign you to a team."
+                body="Use your 6-character access code to log in at any time. Your chapter admin will assign you to a team."
               />
               <Step
                 n={2}
@@ -156,12 +138,6 @@ export default async function ThankYouPage({
             {!chairEmail && !chairMobile && (
               <p className="text-xs text-navy/50 mt-1">
                 Reach out to your Yi chapter chair for any questions.
-              </p>
-            )}
-            {cleanEmail && (
-              <p className="text-xs text-navy/50 mt-3 pt-3 border-t border-navy/10">
-                Confirmation will also be sent to{" "}
-                <strong className="text-navy">{cleanEmail}</strong>.
               </p>
             )}
           </div>

@@ -13,6 +13,7 @@ import {
 // nothing until NEXT_PUBLIC_TURNSTILE_SITE_KEY is set, so the form is unchanged
 // for students until the challenge is deliberately switched on.
 import { YuvaTurnstile } from "@/components/yuva/turnstile";
+import { CopyCodeButton } from "@/components/yi-future/access-code/CopyCodeButton";
 
 type ChapterMini = {
   id: string;
@@ -102,6 +103,14 @@ export function RegisterStep({
   // key), and the server only enforces it when its own secret is configured.
   const [turnstileToken, setTurnstileToken] = useState("");
   const lookupRef = useRef(false);
+  // Set from the server's response after a successful sign-up. The code is
+  // shown here, on screen, because the confirmation email may never arrive
+  // (Future 6.0: email quota hit, 9,233 learners got no code). Kept only in
+  // memory — never in the URL or browser storage.
+  const [joined, setJoined] = useState<{
+    code: string;
+    redirect: string;
+  } | null>(null);
 
   const preferredTrack = useMemo(() => {
     const fromUrl = searchParams.get("track");
@@ -364,8 +373,10 @@ export function RegisterStep({
         } catch {
           /* ignore */
         }
-        if (onSuccess) onSuccess(res.redirect);
-        else window.location.href = res.redirect;
+        setJoined({ code: res.access_code, redirect: res.redirect });
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       } else {
         setError(res.error);
         // The banner renders at the top of the card — on a phone the user is
@@ -375,6 +386,51 @@ export function RegisterStep({
         }
       }
     });
+  }
+
+  if (joined) {
+    const goOn = () => {
+      if (onSuccess) onSuccess(joined.redirect);
+      else window.location.href = joined.redirect;
+    };
+    return (
+      <div className="max-w-2xl mx-auto py-6 px-4">
+        <div className="bg-gradient-to-br from-navy to-navy-dark rounded-lg p-6 sm:p-8 text-center">
+          <div className="text-4xl mb-2">🎉</div>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-ivory">
+            You&apos;re registered!
+          </h2>
+          <div className="mt-5 text-[11px] font-semibold tracking-widest text-yi-gold uppercase">
+            Your access code
+          </div>
+          <div className="mt-2 inline-block bg-white/10 border-2 border-yi-gold/50 rounded-xl px-6 sm:px-10 py-4">
+            <div className="text-3xl sm:text-5xl font-mono font-extrabold tracking-[0.3em] text-ivory select-all">
+              {joined.code}
+            </div>
+          </div>
+          <div className="mt-4">
+            <CopyCodeButton code={joined.code} />
+          </div>
+          <div className="mt-4 space-y-1">
+            <p className="text-sm font-bold text-yi-gold">
+              Write this code down or take a screenshot now.
+            </p>
+            <p className="text-xs text-ivory/70">
+              You need it to log in. Don&apos;t wait for an email — it may not
+              reach you. Once you log in you can see this code again on your
+              home page. If you lose it, ask your chapter team.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={goOn}
+            className="mt-6 inline-block px-8 py-4 min-h-[44px] rounded-xl bg-[#F5A623] text-navy font-extrabold hover:bg-[#F5A623]/90"
+          >
+            I&apos;ve saved my code — continue →
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

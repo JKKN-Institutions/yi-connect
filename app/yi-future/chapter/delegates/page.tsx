@@ -10,6 +10,7 @@ import {
 } from "@/app/yi-future/actions/delegates";
 import { WhatsAppIconButton } from "@/components/whatsapp";
 import { ImportDelegatesButton } from "@/components/yi-future/delegates/ImportDelegatesButton";
+import { RevealCodeButton } from "@/components/yi-future/access-code/RevealCodeButton";
 
 // Normalize an Indian mobile number to a country-code-prefixed digit string.
 function waPhone(raw: string): string {
@@ -22,7 +23,6 @@ type Delegate = {
   full_name: string;
   email: string | null;
   phone: string | null;
-  access_code: string;
   course: string | null;
   year_of_study: number | null;
   college_id: string | null;
@@ -44,7 +44,7 @@ async function getDelegates(
       .schema("future")
       .from("delegates")
       .select(
-        "id, full_name, email, phone, access_code, course, year_of_study, college_id, is_active, colleges(name), team_members(team_id, teams(team_name))"
+        "id, full_name, email, phone, course, year_of_study, college_id, is_active, colleges(name), team_members(team_id, teams(team_name))"
       )
       .eq("chapter_id", chapterId)
       .eq("edition_id", editionId)
@@ -246,9 +246,8 @@ export default async function DelegatesPage({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <code className="text-xs font-mono font-bold tracking-wider bg-yi-gold/10 text-yi-gold px-2 py-0.5 rounded">
-                        {d.access_code}
-                      </code>
+                      {/* Code is fetched per row, scope-checked — never in the page HTML. */}
+                      <RevealCodeButton delegateId={d.id} />
                     </td>
                     <td className="px-4 py-3 text-right space-x-3">
                       <Link

@@ -509,7 +509,7 @@ export async function registerDelegate(
   // Fire the registration-confirmation email (delivers the access code so a
   // delegate who closes the thank-you tab still has it). Non-blocking: a
   // notification failure must NEVER fail a registration that already
-  // committed — the row exists and the code is shown on the thank-you page.
+  // committed — the row exists and the code is shown on screen after sign-up.
   if (inserted?.id) {
     try {
       await notifyRegistrationConfirmed(inserted.id);
@@ -525,7 +525,10 @@ export async function registerDelegate(
     ok: true,
     access_code,
     returning: isReturning,
-    redirect: `/yi-future/join/thank-you?email=${encodeURIComponent(email)}&code=${encodeURIComponent(access_code)}${isReturning ? "&returning=1" : ""}`,
+    // The access code is NOT put in the URL (it would leak into browser
+    // history and server logs). The register step shows it on screen from
+    // this response; the thank-you page only needs the (non-secret) chapter.
+    redirect: `/yi-future/join/thank-you?chapter=${encodeURIComponent(input.chapter_id)}${isReturning ? "&returning=1" : ""}`,
   };
 }
 

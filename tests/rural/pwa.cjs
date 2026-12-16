@@ -94,7 +94,8 @@ async function cookiesFor(email) {
   await p.goto(`${BASE}/rural/chapter`);
   await p.waitForTimeout(1000);
   const links = await p.evaluate(() => [...document.querySelectorAll("link[rel=manifest]")].map((l) => l.getAttribute("href")));
-  ok(links.length > 0 && links.every((h) => h === "/rural/manifest.webmanifest"), `RI pages point the phone only to the Yi RI app details (${links.length} link(s))`);
+  // Browsers use the FIRST app-details link; the site-wide one may follow it.
+  ok(links[0] === "/rural/manifest.webmanifest", `RI pages give Yi RI's app details first (links: ${links.join(", ")})`);
   ok(await seen(p.locator("[data-app-card]")), "signed-in chapter page shows the 'Yi RI on your phone' card");
   const swOk = await p.evaluate(async () => { const r = await Promise.race([navigator.serviceWorker.ready, new Promise((x) => setTimeout(() => x(null), 20000))]); return !!r?.active; });
   ok(swOk, "the offline worker is installed and running");

@@ -209,7 +209,7 @@ export default async function PublicEditionPage({
                   {t.problem_statements.map((p) => (
                     <li key={p.id}>
                       <Link
-                        href={`/problems/${p.id}`}
+                        href={`/yi-future/problems/${p.id}`}
                         className="text-sm text-navy hover:text-yi-gold font-semibold"
                       >
                         · {p.title}

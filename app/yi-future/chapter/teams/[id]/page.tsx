@@ -17,6 +17,7 @@ import { TrackIcon, trackIconText } from "@/components/yi-future/TrackIcon";
 import { unfreezeTeam } from "@/app/yi-future/actions/team-invites";
 import { placeDelegateDirectly } from "@/app/yi-future/actions/placement-override";
 import { ActionResultForm } from "@/components/yi-future/admin/ActionResultForm";
+import { moveLearnerToTeam } from "@/app/yi-future/actions/move-learner";
 
 type TeamDetail = {
   id: string;
@@ -88,6 +89,46 @@ async function getAvailableDelegates(
   );
 }
 
+/** Other teams in this chapter + edition, as targets for moving one learner. */
+async function getOtherTeams(
+  chapterId: string,
+  editionId: string,
+  excludeTeamId: string
+): Promise<{ id: string; team_name: string; members: number; is_frozen: boolean }[]> {
+  const svc = await createServiceClient();
+  const rows = await fetchAllRows<{
+    id: string;
+    team_name: string;
+    is_frozen: boolean | null;
+    team_members: { count: number }[];
+  }>((from, to) =>
+    svc
+      .schema("future")
+      .from("teams")
+      .select("id, team_name, is_frozen, team_members(count)")
+      .eq("chapter_id", chapterId)
+      .eq("edition_id", editionId)
+      .neq("id", excludeTeamId)
+      .order("team_name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to) as unknown as PromiseLike<{
+      data: {
+        id: string;
+        team_name: string;
+        is_frozen: boolean | null;
+        team_members: { count: number }[];
+      }[] | null;
+      error: unknown;
+    }>
+  );
+  return rows.map((t) => ({
+    id: t.id,
+    team_name: t.team_name,
+    members: t.team_members?.[0]?.count ?? 0,
+    is_frozen: t.is_frozen === true,
+  }));
+}
+
 async function getChapterProblems(editionId: string): Promise<Problem[]> {
   const svc = await createServiceClient();
 
@@ -119,9 +160,10 @@ export default async function TeamDetailPage({
   if (!team) notFound();
   if (team.chapter_id !== ctx.chapterId) redirect("/yi-future/chapter/teams");
 
-  const [delegates, problems] = await Promise.all([
+  const [delegates, problems, otherTeams] = await Promise.all([
     getAvailableDelegates(team.chapter_id, team.edition_id),
     getChapterProblems(team.edition_id),
+    getOtherTeams(team.chapter_id, team.edition_id, team.id),
   ]);
 
   // Open unlock request from the captain (BUG-494) — shown inside the
@@ -184,6 +226,21 @@ export default async function TeamDetailPage({
     "use server";
     const did = String(formData.get("delegate_id") ?? "");
     return await removeMember(team!.id, did);
+  }
+
+  /**
+   * Admin moves ONE learner from this team to another team in the chapter —
+   * works even when this team is locked (Director, 17 Dec 2026). Rules and the
+   * record live in moveLearnerToTeam.
+   */
+  async function moveMemberAction(formData: FormData) {
+    "use server";
+    return await moveLearnerToTeam({
+      delegateId: String(formData.get("delegate_id") ?? ""),
+      fromTeamId: team!.id,
+      toTeamId: String(formData.get("to_team_id") ?? ""),
+      reason: String(formData.get("reason") ?? "").trim() || undefined,
+    });
   }
 
   async function setCaptainAction(formData: FormData) {
@@ -359,8 +416,9 @@ export default async function TeamDetailPage({
             {team.team_members.map((m) => (
               <li
                 key={m.delegate_id}
-                className="flex items-center justify-between p-2 rounded border border-navy/10"
+                className="p-2 rounded border border-navy/10"
               >
+                <div className="flex items-center justify-between">
                 <div>
                   <div className="font-semibold text-navy">
                     {m.delegates.full_name}
@@ -404,6 +462,66 @@ export default async function TeamDetailPage({
                     </button>
                   </ActionResultForm>
                 </div>
+                </div>
+                {/* Move this one learner — allowed on a locked team. */}
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs font-semibold text-navy/60 hover:text-navy">
+                    Move to another team
+                  </summary>
+                  <ActionResultForm
+                    action={moveMemberAction}
+                    className="mt-2 space-y-2"
+                  >
+                    <input type="hidden" name="delegate_id" value={m.delegate_id} />
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        name="to_team_id"
+                        required
+                        defaultValue=""
+                        className="flex-1 min-w-[200px] px-3 py-2 border border-navy/20 rounded-md text-sm bg-white"
+                      >
+                        <option value="" disabled>
+                          — pick the new team —
+                        </option>
+                        {otherTeams.map((t) => (
+                          <option
+                            key={t.id}
+                            value={t.id}
+                            disabled={t.members >= TEAM_SIZE_MAX}
+                          >
+                            {t.team_name} ({t.members}/{TEAM_SIZE_MAX}
+                            {t.members >= TEAM_SIZE_MAX ? ", full" : ""}
+                            {t.is_frozen ? ", locked" : ""})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        name="reason"
+                        maxLength={500}
+                        placeholder="Why (optional)"
+                        className="flex-1 min-w-[160px] px-3 py-2 border border-navy/20 rounded-md text-sm bg-white"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3 py-2 rounded-md border-2 border-navy text-navy text-xs font-semibold hover:bg-navy hover:text-ivory"
+                      >
+                        Move
+                      </button>
+                    </div>
+                    <p className="text-xs text-navy/50">
+                      Works even if a team is locked. A captain can only be
+                      moved after you make someone else captain. Your name and
+                      the reason are recorded.{" "}
+                      <Link
+                        href={`/yi-future/chapter/delegates/${m.delegate_id}/edit`}
+                        className="underline hover:text-navy"
+                      >
+                        Wrong chapter? Move to another chapter
+                      </Link>
+                    </p>
+                  </ActionResultForm>
+                </details>
               </li>
             ))}
           </ul>

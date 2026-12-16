@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import "./rural.css";
-import { ManifestFix } from "./_ui/ManifestFix";
 
 export const metadata: Metadata = {
   title: { absolute: "Yi Rural Initiatives · Entrepreneur tracker" },
@@ -18,7 +17,6 @@ export default function RuralLayout({ children }: { children: React.ReactNode })
     <div className="ri-root">
       {/* The site-wide app/manifest.ts link is also on the page; point every link at this area's own app details (changing, not removing, nodes React owns). */}
       <script dangerouslySetInnerHTML={{ __html: SWAP }} />
-      <ManifestFix />
       {children}
     </div>
   );

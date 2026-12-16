@@ -7,10 +7,10 @@ import {
   setLeader,
   pickProblemAsDelegate,
   clearProblemAsDelegate,
-  createTeamAsDelegate,
   sendInvite,
 } from "@/app/yi-future/actions/team-invites";
 import {
+  CreateTeamForm,
   RenameTeamForm,
   LeaveTeamButton,
   DeleteTeamButton,
@@ -201,12 +201,6 @@ export default async function MyTeamPage() {
 
   const team = await getMyTeam(session.id);
   if (!team) {
-    async function createAction(formData: FormData) {
-      "use server";
-      const name = String(formData.get("team_name") ?? "").trim();
-      await createTeamAsDelegate(name);
-    }
-
     return (
       <div className="space-y-5">
         <div>
@@ -230,21 +224,7 @@ export default async function MyTeamPage() {
               Pick a name, become the captain, then invite up to 4 members from your chapter.
             </p>
           </div>
-          <form action={createAction} className="max-w-md mx-auto flex gap-2">
-            <input
-              name="team_name"
-              required
-              placeholder="e.g. Green Innovators"
-              maxLength={80}
-              className="flex-1 px-3 py-2 border border-navy/20 rounded-md text-sm"
-            />
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-md bg-[#F5A623] text-navy text-sm font-bold hover:bg-[#F5A623]/90"
-            >
-              Create team
-            </button>
-          </form>
+          <CreateTeamForm />
         </section>
 
         {/* Or check invites */}

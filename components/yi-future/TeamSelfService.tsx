@@ -5,7 +5,9 @@
 // look like a silent no-op or bounce to /forbidden.
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
+  createTeamAsDelegate,
   renameTeamAsCaptain,
   leaveMyTeam,
   deleteMyTeamAsCaptain,
@@ -23,6 +25,52 @@ function Feedback({ result }: { result: Result | null }) {
     </p>
   ) : (
     <p className="mt-2 text-xs font-semibold text-red-600">{result.error}</p>
+  );
+}
+
+// ─── Create team (delegate on no team) ──────────────────────────────
+// BUG-560/565/608/610/611/612/620/635/683: the old form threw away the
+// server's answer, so "Another team already has that name" or "You're already
+// on a team" never showed and the page just came back unchanged.
+export function CreateTeamForm() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        setResult(null);
+        startTransition(async () => {
+          const res = await createTeamAsDelegate(name);
+          setResult(res);
+          if (res.ok) router.refresh();
+        });
+      }}
+      className="max-w-md mx-auto"
+    >
+      <div className="flex gap-2">
+        <input
+          name="team_name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          placeholder="e.g. Green Innovators"
+          maxLength={80}
+          className="flex-1 px-3 py-2 border border-navy/20 rounded-md text-sm"
+        />
+        <button
+          type="submit"
+          disabled={pending || !name.trim()}
+          className="px-5 py-2 rounded-md bg-[#F5A623] text-navy text-sm font-bold hover:bg-[#F5A623]/90 disabled:opacity-50"
+        >
+          {pending ? "Creating..." : "Create team"}
+        </button>
+      </div>
+      <Feedback result={result} />
+    </form>
   );
 }
 

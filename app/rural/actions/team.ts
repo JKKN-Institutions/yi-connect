@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { allChapters, getRuralAccess } from "@/lib/rural/access";
 import { riDb } from "@/lib/rural/db";
-import { CHAPTER_ROLES, RURAL_APP, RURAL_YEAR } from "@/lib/rural/constants";
+import { CHAPTER_ROLES, RURAL_APP } from "@/lib/rural/constants";
 
 export type TeamState = { error?: string; ok?: string; values?: Record<string, string> } | undefined;
 
@@ -24,7 +24,7 @@ export async function grantRole(_prev: TeamState, form: FormData): Promise<TeamS
   const chapter = national_ ? null : (await allChapters()).find((c) => c.id === v.chapter_id);
   if (!national_ && !chapter) return back("Pick their chapter.");
   const dir = riDb().schema("yi_directory");
-  const { data: people } = await dir.from("people").select("id, full_name").ilike("email", email).limit(2);
+  const { data: people } = await dir.from("people").select("id, full_name").ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).limit(2);
   if (!people?.length) return back("No Yi Connect person has that email yet. They need a Yi Connect login first.");
   if (people.length > 1) return back("Two people share that email in Yi Connect. Ask the Yi Connect team to fix it first.");
   const p = people[0];
@@ -34,7 +34,7 @@ export async function grantRole(_prev: TeamState, form: FormData): Promise<TeamS
   if (dup?.length) return back(`${p.full_name} already has this role.`);
   const label = national_ ? "National RI team" : CHAPTER_ROLES.find((r) => r.key === v.role)!.label;
   const { error } = await dir.from("role_assignments").insert({
-    person_id: p.id, app: RURAL_APP, role: v.role, yi_year: RURAL_YEAR, yi_chapter: chapter?.name ?? null,
+    person_id: p.id, app: RURAL_APP, role: v.role, yi_chapter: chapter?.name ?? null,
     title: label, is_active: true, is_primary: false,
   });
   if (error) return back("Could not save the role. Please try again.");

@@ -35,7 +35,6 @@ export const rupees = (n: number | null | undefined) =>
 
 /** Roles live in yi_directory.role_assignments with app = RURAL_APP. */
 export const RURAL_APP = "rural";
-export const RURAL_YEAR = 2026;
 export const NATIONAL_ROLES = ["rural_admin", "rural_super_admin"];
 export const CHAPTER_ROLES = [
   { key: "ri_chair", label: "RI Chair" },

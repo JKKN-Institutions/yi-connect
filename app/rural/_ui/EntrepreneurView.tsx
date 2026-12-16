@@ -56,11 +56,11 @@ export async function EntrepreneurView({ v, id, sp }: { v: RuralViewer; id: stri
           <h1 className="text-xl font-black leading-tight text-[#000066]">{e.full_name}</h1>
           <div className="text-sm text-black/60">{e.business_name || e.business_type}{e.business_name ? ` · ${e.business_type}` : ""}</div>
           <div className="text-xs text-black/50">{[e.village, e.district, e.state].filter(Boolean).join(", ")}</div>
-          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+          {!v.demo && <div className="mt-2 flex flex-wrap gap-2 text-xs">
             <a href={`tel:+91${e.phone}`} className="chip bg-[#000066]/10 text-[#000066]">📞 Call</a>
             {e.whatsapp && <a href={`https://wa.me/91${e.whatsapp}`} className="chip bg-[#229434]/15 text-[#229434]">WhatsApp</a>}
             {e.email && <a href={`mailto:${e.email}`} className="chip bg-black/5 text-black/70">Email</a>}
-          </div>
+          </div>}
         </div>
         {urls[e.logo_path ?? ""] && (
           // eslint-disable-next-line @next/next/no-img-element

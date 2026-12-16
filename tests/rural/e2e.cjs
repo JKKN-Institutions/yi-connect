@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Yi RI tracker (/rural) role test. LOCAL ONLY: refuses to run against anything but 127.0.0.1.
 // Run from the repo root with a local Supabase that has yi.chapters, yi_directory and the ri migrations:
-//   node --env-file=.env.local tests/rural/e2e.cjs
+//   NODE_PATH=<a folder with playwright installed> node --env-file=.env.local tests/rural/e2e.cjs
+// (playwright is not a Yi Connect dependency; the dev server must be running on BASE, default :3201)
 const { chromium } = require("playwright");
 const { createClient } = require("@supabase/supabase-js");
 const { createServerClient } = require("@supabase/ssr");
@@ -83,6 +84,7 @@ async function cookiesFor(email) {
     ok(await seen(p.getByRole("heading", { name: "Erode chapter" })) && await seen(p.locator("[data-demo-banner]")), "demo chapter page opens, DEMO banner on it");
     ok((await p.getByText("Sign up entrepreneur").count()) === 0, "demo has no sign-up button (read only)");
     await p.goto(`${BASE}/rural/demo/e/${demoEnt.id}`);
+    ok((await p.locator("a[href^='tel:'], a[href*='wa.me']").count()) === 0, "demo hides call and WhatsApp buttons");
     ok(await seen(p.getByText(demoEnt.full_name)) && await seen(p.getByText("Demo is read only")) && (await p.getByRole("link", { name: /Log help/ }).count()) === 0, "demo entrepreneur page opens, read only");
     await shot(p, "02-demo-entrepreneur");
     await p.goto(`${BASE}/rural/demo/stage`);
@@ -113,11 +115,14 @@ async function cookiesFor(email) {
   await pn.fill("#t-email", USERS.erode.email); await pn.selectOption("#t-role", "ri_chair"); await pn.selectOption("#t-chapter", { label: "Erode" });
   await pn.click("button:has-text('Add to RI team')");
   ok(await seen(pn.getByText("already has this role")), "the same role twice is refused");
+  await pn.fill("#t-email", "ri_erode@ri-local.test"); await pn.selectOption("#t-role", "ri_chair"); await pn.selectOption("#t-chapter", { label: "Erode" });
+  await pn.click("button:has-text('Add to RI team')");
+  ok(await seen(pn.getByText("They need a Yi Connect login first")), "an underscore in the email does not match a look-alike email (ri-erode)");
   await pn.fill("#t-email", "nobody@ri-local.test"); await pn.click("button:has-text('Add to RI team')");
   ok(await seen(pn.getByText("They need a Yi Connect login first")), "an unknown email is refused in plain words");
   await pn.reload(); await shot(pn, "03-team");
-  const { data: ra } = await dir.from("role_assignments").select("app, role, yi_chapter, is_active").eq("person_id", USERS.erode.person);
-  ok(ra.length === 1 && ra[0].app === "rural" && ra[0].role === "ri_chair" && ra[0].yi_chapter === "Erode" && ra[0].is_active, "the role is stored in yi_directory (app rural, Erode)");
+  const { data: ra } = await dir.from("role_assignments").select("yi_year, app, role, yi_chapter, is_active").eq("person_id", USERS.erode.person);
+  ok(ra.length === 1 && ra[0].yi_year === new Date().getFullYear() && ra[0].app === "rural" && ra[0].role === "ri_chair" && ra[0].yi_chapter === "Erode" && ra[0].is_active, "the role is stored in yi_directory (app rural, Erode)");
   // national signs up a Trichy entrepreneur
   await pn.goto(`${BASE}/rural/new?c=${C.Trichy}`);
   await pn.fill("input[name=full_name]", "LOCAL Trichy Person"); await pn.fill("input[name=phone]", PHONES[1]);
@@ -145,6 +150,10 @@ async function cookiesFor(email) {
   await pe.fill("input[name=full_name]", "LOCAL Dup"); await pe.fill("input[name=phone]", PHONES[1]);
   await pe.selectOption("select[name=business_type]", "Other"); await pe.check("input[name=consent]"); await pe.click("form button.btn-primary");
   ok(await seen(pe.getByText(/already signed up as YI-RI-\d+ by the Trichy chapter/)) && (await pe.getByText("LOCAL Trichy Person").count()) === 0, "duplicate phone names the other chapter, not the person");
+  { const ctx = await phone(); const p = await ctx.newPage();
+    await p.goto(`${BASE}/rural/demo/e/${entUrl.split("/").pop()}`);
+    ok(await seen(p.getByText("We could not find that entrepreneur")) && (await p.getByText("LOCAL Ponni").count()) === 0, "a real person's ID on the open demo says not found (signed out)");
+    await ctx.close(); }
   await pe.goto(entUrl + "/log"); await pe.click("text=Session attended"); await pe.fill("input[name=title]", "LOCAL packaging session"); await pe.fill("input[name=people_count]", "18");
   await pe.click("summary"); await pe.setInputFiles("input[name=photo]", photo); await pe.selectOption("select[name=stage_after]", "learning");
   await pe.click("form button.btn-primary"); await pe.waitForURL("**saved=1", { timeout: 30000 }).catch(() => {});

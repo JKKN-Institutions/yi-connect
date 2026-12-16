@@ -110,6 +110,12 @@ export function RegisterStep({
   const [joined, setJoined] = useState<{
     code: string;
     redirect: string;
+    contact: {
+      name: string;
+      chair_name: string | null;
+      chair_email: string | null;
+      chair_mobile: string | null;
+    } | null;
   } | null>(null);
 
   const preferredTrack = useMemo(() => {
@@ -373,7 +379,11 @@ export function RegisterStep({
         } catch {
           /* ignore */
         }
-        setJoined({ code: res.access_code, redirect: res.redirect });
+        setJoined({
+          code: res.access_code,
+          redirect: res.redirect,
+          contact: res.chapter_contact,
+        });
         if (typeof window !== "undefined") {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
@@ -421,6 +431,22 @@ export function RegisterStep({
               home page. If you lose it, ask your chapter team.
             </p>
           </div>
+          {joined.contact &&
+            (joined.contact.chair_name ||
+              joined.contact.chair_email ||
+              joined.contact.chair_mobile) && (
+              <div className="mt-5 pt-4 border-t border-white/10 text-xs text-ivory/80 space-y-0.5">
+                <p className="font-semibold uppercase tracking-widest text-ivory/50 text-[10px]">
+                  Your chapter contact
+                </p>
+                {joined.contact.name && (
+                  <p className="font-bold text-ivory">{joined.contact.name}</p>
+                )}
+                {joined.contact.chair_name && <p>{joined.contact.chair_name}</p>}
+                {joined.contact.chair_email && <p>{joined.contact.chair_email}</p>}
+                {joined.contact.chair_mobile && <p>{joined.contact.chair_mobile}</p>}
+              </div>
+            )}
           <button
             type="button"
             onClick={goOn}

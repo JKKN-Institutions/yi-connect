@@ -45,7 +45,21 @@ export type RegisterDelegateInput = {
 };
 
 export type RegisterDelegateResult =
-  | { ok: true; redirect: string; access_code: string; returning: boolean }
+  | {
+      ok: true;
+      redirect: string;
+      access_code: string;
+      returning: boolean;
+      /** The new delegate's own chapter contact, shown on the sign-up screen.
+       *  Returned here (not looked up from a URL) so the chair's phone/email
+       *  is only shown to someone who just registered in that chapter. */
+      chapter_contact: {
+        name: string;
+        chair_name: string | null;
+        chair_email: string | null;
+        chair_mobile: string | null;
+      } | null;
+    }
   | { ok: false; error: string };
 
 // ─── RETURNING DELEGATE LOOKUP ─────────────────────────────────────
@@ -390,7 +404,7 @@ export async function registerDelegate(
   const { data: chapter } = await svc
     .schema("yi")
     .from("chapters")
-    .select("id, is_active")
+    .select("id, is_active, name, chair_name, chair_email, chair_mobile")
     .eq("id", input.chapter_id)
     .maybeSingle();
   if (!chapter || (chapter as { is_active: boolean }).is_active === false) {
@@ -525,10 +539,24 @@ export async function registerDelegate(
     ok: true,
     access_code,
     returning: isReturning,
+    chapter_contact: (() => {
+      const c = chapter as unknown as {
+        name: string | null;
+        chair_name: string | null;
+        chair_email: string | null;
+        chair_mobile: string | null;
+      };
+      return {
+        name: c.name ?? "",
+        chair_name: c.chair_name,
+        chair_email: c.chair_email,
+        chair_mobile: c.chair_mobile,
+      };
+    })(),
     // The access code is NOT put in the URL (it would leak into browser
     // history and server logs). The register step shows it on screen from
-    // this response; the thank-you page only needs the (non-secret) chapter.
-    redirect: `/yi-future/join/thank-you?chapter=${encodeURIComponent(input.chapter_id)}${isReturning ? "&returning=1" : ""}`,
+    // this response, together with the chapter contact.
+    redirect: `/yi-future/join/thank-you${isReturning ? "?returning=1" : ""}`,
   };
 }
 

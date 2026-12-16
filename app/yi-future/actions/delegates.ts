@@ -11,6 +11,7 @@ import {
   resolveFutureAccessOrNull,
 } from "@/lib/yi-future/auth/require-access";
 import { safeError } from "@/lib/yi-future/db-error";
+import { getChapterContext } from "@/lib/yi-future/chapter-context";
 
 async function requireAuth(): Promise<void> {
   await requireFutureAdmin();
@@ -189,7 +190,10 @@ export async function revealDelegateAccessCode(
 ): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
   if (!id) return { ok: false, error: "No delegate selected." };
   const access = await resolveFutureAccessOrNull();
-  if (!access) {
+  // Same gate the Delegates page itself uses (core-team seat, or a platform
+  // admin switched into this chapter). Re-checked on every call; fail closed.
+  const ctx = await getChapterContext();
+  if (!access && !ctx) {
     return { ok: false, error: "Please sign in again to see access codes." };
   }
   const svc = await createServiceClient();
@@ -206,8 +210,10 @@ export async function revealDelegateAccessCode(
   if (!row) return { ok: false, error: "Delegate not found." };
   // Fail closed: a non-national admin needs a non-null chapter that is theirs.
   const allowed =
-    access.isNational ||
-    (row.chapter_id !== null && access.chapterIds.includes(row.chapter_id));
+    access?.isNational === true ||
+    (row.chapter_id !== null &&
+      ((access?.chapterIds.includes(row.chapter_id) ?? false) ||
+        ctx?.chapterId === row.chapter_id));
   if (!allowed) {
     return {
       ok: false,

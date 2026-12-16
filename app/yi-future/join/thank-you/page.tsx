@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { JoinHeader } from "@/components/yi-future/brand/JoinHeader";
-import { createServiceClient } from "@/lib/yi-future/supabase/server";
 
 export const metadata: Metadata = {
   title: "You're in — Future 6.0",
@@ -10,48 +9,15 @@ export const metadata: Metadata = {
 export default async function ThankYouPage({
   searchParams,
 }: {
-  searchParams: Promise<{ chapter?: string; returning?: string }>;
+  searchParams: Promise<{ returning?: string }>;
 }) {
-  // The access code is deliberately NOT read from the URL any more: it was
-  // shown on screen right after sign-up (from the server's response), and a
-  // code in the URL leaks into browser history and logs. Old links that still
+  // Nothing secret is read from the URL: the access code and the chapter
+  // contact were shown on the previous screen from the server's response. A
+  // code in the URL leaks into browser history and logs, and a URL lookup
+  // would let anyone read chapter chairs' phone numbers. Old links that still
   // carry ?code= / ?email= are ignored.
-  const { chapter, returning } = await searchParams;
-  const chapterId = chapter?.trim();
+  const { returning } = await searchParams;
   const isReturning = returning === "1";
-
-  /* ── Look up chapter chair contact from the (non-secret) chapter id ── */
-  let chapterName: string | null = null;
-  let chairName: string | null = null;
-  let chairEmail: string | null = null;
-  let chairMobile: string | null = null;
-
-  if (chapterId && /^[0-9a-f-]{36}$/i.test(chapterId)) {
-    try {
-      const svc = await createServiceClient();
-      const { data: chapter } = await svc
-        .schema("yi")
-        .from("chapters")
-        .select("name, chair_name, chair_email, chair_mobile")
-        .eq("id", chapterId)
-        .maybeSingle();
-
-      if (chapter) {
-        const ch = chapter as unknown as {
-          name: string;
-          chair_name: string | null;
-          chair_email: string | null;
-          chair_mobile: string | null;
-        };
-        chapterName = ch.name;
-        chairName = ch.chair_name;
-        chairEmail = ch.chair_email;
-        chairMobile = ch.chair_mobile;
-      }
-    } catch {
-      // Silently fail — the contact card will show the generic fallback
-    }
-  }
 
   return (
     <main className="min-h-screen bg-ivory flex flex-col">
@@ -118,28 +84,15 @@ export default async function ThankYouPage({
             </ol>
           </div>
 
-          {/* Chapter chair contact */}
+          {/* Chapter contact */}
           <div className="bg-white border border-navy/10 rounded-lg p-6 text-center">
             <p className="text-xs font-semibold uppercase tracking-widest text-navy/50 mb-2">
               Your chapter contact
             </p>
-            {chapterName && (
-              <p className="font-bold text-navy">{chapterName}</p>
-            )}
-            {chairName && (
-              <p className="text-sm text-navy/70 mt-1">{chairName}</p>
-            )}
-            {chairEmail && (
-              <p className="text-sm text-navy/70">{chairEmail}</p>
-            )}
-            {chairMobile && (
-              <p className="text-sm text-navy/70">{chairMobile}</p>
-            )}
-            {!chairEmail && !chairMobile && (
-              <p className="text-xs text-navy/50 mt-1">
-                Reach out to your Yi chapter chair for any questions.
-              </p>
-            )}
+            <p className="text-xs text-navy/60">
+              Your chapter contact was shown on the previous screen. Reach out
+              to your Yi chapter chair for any questions.
+            </p>
           </div>
 
           {/* CTA */}

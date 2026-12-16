@@ -646,6 +646,23 @@ export default async function MyTeamPage() {
         </section>
       )}
 
+      {/* Ranked choices (Director 17 Dec: teams rank their top problems).
+          The preferences page existed but nothing linked to it. */}
+      {!isFrozen && (isCaptain || isLeader) && (
+        <section className="bg-white border border-navy/10 rounded-lg p-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-navy/70">
+            Rank your team&apos;s top 3 problems, so your chapter can match
+            you to one you want.
+          </p>
+          <Link
+            href="/yi-future/me/team/preferences"
+            className="shrink-0 px-4 py-2 rounded-md bg-navy text-ivory text-sm font-semibold hover:bg-navy-dark"
+          >
+            Rank top 3 →
+          </Link>
+        </section>
+      )}
+
       {/* PS shown when frozen (read-only) */}
       {isFrozen && team.problem_statements && (
         <section className="bg-white border border-navy/10 rounded-lg p-5">

@@ -15,8 +15,9 @@
  *      the same chapter (soft load-balance).
  *   4. Update team: set problem_statement_id, status='problem_selected',
  *      updated_at=now().
- *   5. Log a row to future.notification_log for the chapter chair so they
- *      see the auto-assignment in their feed.
+ *   5. No notice is logged: the old row had a blank recipient and status
+ *      'pending', so the 5-minute email sender would have tried (and
+ *      failed) to mail it, once per team. The JSON result lists counts.
  *
  * Idempotent: a team already assigned a problem is skipped.
  *
@@ -40,6 +41,9 @@ import { fetchAllRows } from "@/lib/pagination";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// ~800 teams means ~800 one-by-one writes; a run cut short is safe, because
+// the next hourly run picks up the teams still without a problem.
+export const maxDuration = 300;
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -231,7 +235,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           continue;
         }
 
-        const { error: updErr } = await svc
+        const { data: updated, error: updErr } = await svc
           .schema("future")
           .from("teams")
           .update({
@@ -243,30 +247,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           // Re-check at write time: a team that picked or locked since the
           // read above is left alone.
           .is("problem_statement_id", null)
-          .eq("is_frozen", false);
+          .eq("is_frozen", false)
+          .select("id");
 
         if (updErr) {
           errors.push({ team_id: team.id, error: updErr.message });
+          continue;
+        }
+        if (!updated || (updated as unknown[]).length === 0) {
+          // Picked or locked since the read: left alone.
+          totalSkipped++;
           continue;
         }
 
         // Update local count so the next pick in the same loop knows.
         counts.set(chosen.id, (counts.get(chosen.id) ?? 0) + 1);
         countsByChapter.set(team.chapter_id, counts);
-
-        // Notify chapter chair (best-effort; ignore failures).
-        await svc
-          .schema("future")
-          .from("notification_log" as never)
-          .insert({
-            recipient_email: "",
-            subject_line: `Auto-assigned: ${team.team_name}`,
-            body_preview: `Team "${team.team_name}" missed the team-picks deadline. System auto-assigned: "${chosen.title}". Admin can override via the team detail page.`,
-            status: "pending",
-            related_team_id: team.id,
-            related_edition_id: edition.id,
-          } as never)
-          .then(() => undefined, () => undefined);
 
         totalAssigned++;
       } catch (e) {

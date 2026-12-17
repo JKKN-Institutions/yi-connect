@@ -125,6 +125,13 @@ export default async function MyProblemPage() {
             {problem.short_description}
           </p>
         )}
+        <Link
+          href={`/yi-future/problems/${team.problem_statement_id}`}
+          className="mt-2 inline-block text-sm font-semibold"
+          style={{ color: NAVY }}
+        >
+          Read the full problem statement →
+        </Link>
         <p className="mt-2 text-xs" style={{ color: `${NAVY}80` }}>
           Your team <strong>{team.team_name}</strong> and {peers.length} other
           team{peers.length === 1 ? "" : "s"} in {chapterName}{" "}

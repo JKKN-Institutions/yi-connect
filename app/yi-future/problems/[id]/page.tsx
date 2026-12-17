@@ -83,7 +83,7 @@ export default async function PublicProblemPage({
         <div className="flex items-center gap-2 mb-3">
           <TrackIcon icon={p.tracks?.icon} name={p.tracks?.name} size={36} />
           <Link
-            href={`/tracks`}
+            href="/yi-future/tracks"
             className="text-xs font-semibold uppercase tracking-widest"
             style={{ color }}
           >
@@ -147,7 +147,7 @@ export default async function PublicProblemPage({
                 className="bg-white border border-navy/10 rounded-lg p-4"
               >
                 <Link
-                  href={`/problems/${s.id}`}
+                  href={`/yi-future/problems/${s.id}`}
                   className="font-bold text-navy hover:text-yi-gold"
                 >
                   {s.title}

@@ -556,6 +556,12 @@ export default async function MyTeamPage() {
               <p className="mt-1 text-sm text-navy/60">
                 {team.problem_statements.short_description}
               </p>
+              <Link
+                href={`/yi-future/problems/${team.problem_statement_id}`}
+                className="mt-2 inline-block text-sm font-semibold text-navy hover:text-yi-gold"
+              >
+                Read the full problem statement →
+              </Link>
             </div>
           ) : problems.length === 0 ? (
             <p className="text-sm text-navy/50 italic">
@@ -653,6 +659,12 @@ export default async function MyTeamPage() {
           <div className="p-3 rounded border-2 border-yi-gold/30 bg-yi-gold/5">
             <div className="font-bold text-navy">{team.problem_statements.title}</div>
             <p className="mt-1 text-sm text-navy/70">{team.problem_statements.short_description}</p>
+            <Link
+              href={`/yi-future/problems/${team.problem_statement_id}`}
+              className="mt-2 inline-block text-sm font-semibold text-navy hover:text-yi-gold"
+            >
+              Read the full problem statement →
+            </Link>
           </div>
           <p className="mt-2 text-xs text-navy/50">Team is submitted — problem statement is locked.</p>
         </section>

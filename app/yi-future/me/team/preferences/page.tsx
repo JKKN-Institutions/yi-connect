@@ -66,7 +66,22 @@ async function getEditionProblems(editionId: string): Promise<ProblemRow[]> {
   return (data as unknown as ProblemRow[]) ?? [];
 }
 
-export default async function PreferencesPage() {
+export default async function PreferencesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; saved?: string }>;
+}) {
+  const sp = await searchParams;
+  // The save action reports back through the address; this page used to
+  // ignore it, so a refusal ("Your three picks must be different") or a
+  // successful save showed nothing.
+  const saveError =
+    sp.error === "missing"
+      ? "Pick a 1st, a 2nd and a 3rd choice before saving."
+      : sp.error
+        ? String(sp.error).slice(0, 200)
+        : null;
+  const saved = sp.saved === "1";
   const session = await readSession();
   if (!session || session.type !== "delegate") redirect("/yi-future/join");
 
@@ -188,7 +203,9 @@ export default async function PreferencesPage() {
     }
     const result = await setPreferences(teamRow!.teams.id, [r1, r2, r3]);
     if (!result.ok) {
-      redirect(`/me/team/preferences?error=${encodeURIComponent(result.error)}`);
+      redirect(
+        `/yi-future/me/team/preferences?error=${encodeURIComponent(result.error)}`
+      );
     }
     redirect("/yi-future/me/team/preferences?saved=1");
   }
@@ -228,6 +245,23 @@ export default async function PreferencesPage() {
         tracks; what matters is your team's interest. Each rank can only be
         assigned to one problem. The admin allocates after preferences are in.
       </div>
+
+      {saveError && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700"
+        >
+          {saveError}
+        </p>
+      )}
+      {saved && !saveError && (
+        <p
+          role="status"
+          className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm font-semibold text-green-800"
+        >
+          Your top 3 are saved. You can change them until your team is locked.
+        </p>
+      )}
 
       <form action={saveAction} className="space-y-6">
         {trackBuckets.map((tr) => (

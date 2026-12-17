@@ -65,7 +65,7 @@ const auth = { authorization: `Bearer ${SECRET}` };
   const { count: demoErode } = await yc.from("ri_entrepreneurs").select("id", { count: "exact", head: true }).eq("is_demo", true).eq("chapter_id", C.Erode);
   console.log(`(local demo entrepreneurs in Erode, which must not be counted: ${demoErode})`);
 
-  // Erode RI team = chair + member; the Erode Chapter Chair (app 'yi') must NOT get these reminders.
+  // Erode RI team = chair + member, plus the Erode Chapter Chair (app 'yi'): 3 people (Director box 17 Dec 10:2x).
   await user("erode-ri-chair", [["rural", "ri_chair", "Erode"]]);
   await user("erode-ri-member", [["rural", "ri_member", "Erode"]]);
   await user("erode-chapter-chair", [["yi", "chapter_chair", "Erode"]]);
@@ -104,11 +104,11 @@ const auth = { authorization: `Bearer ${SECRET}` };
         ok(r.status === 200, `${k}: dry run -> 200`);
         const rows = r.body?.chapters ?? [];
         console.log(`\n--- ${k} reminder (dry run) ---`);
-        for (const c of rows) console.log(`  ${c.chapter}: count ${c.count}, RI team logins ${c.recipients}\n    TITLE: ${c.alert.title}\n    BODY:  ${c.alert.body}\n    LINK:  ${c.alert.url}`);
+        for (const c of rows) console.log(`  ${c.chapter}: count ${c.count}, logins to alert ${c.recipients}\n    TITLE: ${c.alert.title}\n    BODY:  ${c.alert.body}\n    LINK:  ${c.alert.url}`);
         const by = Object.fromEntries(rows.map((c) => [c.chapter, c]));
         for (const [ch, n] of Object.entries(want)) ok(by[ch]?.count === n, `${k}: ${ch} count ${n} (got ${by[ch]?.count})`);
         ok(!by.Trichy, `${k}: Trichy (count 0) is skipped`);
-        ok(by.Erode?.recipients === 2, `${k}: Erode goes to RI chair + member only, not the Chapter Chair (got ${by.Erode?.recipients})`);
+        ok(by.Erode?.recipients === 3, `${k}: Erode goes to RI chair + member + Chapter Chair (got ${by.Erode?.recipients})`);
         ok(by[other.name]?.recipients === 0, `${k}: ${other.name} has no RI team -> nobody`);
         const text = rows.map((c) => c.alert.title + c.alert.body).join(" ");
         ok(!/LOCAL|98222|1000|₹/.test(text), `${k}: no names, phones or income in the alert text`);

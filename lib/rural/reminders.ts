@@ -94,17 +94,21 @@ async function countsByChapter(kind: ReminderKind): Promise<{ counts: Map<string
   return { counts, lastMonthName };
 }
 
-/** Login ids of each chapter's RI team (app='rural': ri_chair / ri_co_chair / ri_member), keyed by chapter name. */
+/** Login ids of each chapter's RI team (app='rural': ri_chair / ri_co_chair / ri_member) plus its Chapter Chair and
+ *  Co-Chair (app='yi': chapter_chair / chapter_co_chair), keyed by chapter name. Director box 17 Dec 10:2x. */
 async function riTeamsByChapter(chapterNames: string[]): Promise<Map<string, string[]>> {
   const dir = riDb().schema("yi_directory");
   const out = new Map<string, string[]>();
   if (!chapterNames.length) return out;
   const { data: roles } = await dir.from("role_assignments").select("person_id, yi_chapter")
     .eq("app", RURAL_APP).eq("is_active", true).in("role", CHAPTER_ROLES.map((r) => r.key)).in("yi_chapter", chapterNames);
-  if (!roles?.length) return out;
-  const { data: ppl } = await dir.from("people").select("id, user_id").in("id", [...new Set(roles.map((r) => r.person_id))]).eq("is_active", true);
+  const { data: chairs } = await dir.from("role_assignments").select("person_id, yi_chapter")
+    .eq("app", "yi").eq("is_active", true).in("role", ["chapter_chair", "chapter_co_chair"]).in("yi_chapter", chapterNames);
+  const all = [...(roles ?? []), ...(chairs ?? [])];
+  if (!all.length) return out;
+  const { data: ppl } = await dir.from("people").select("id, user_id").in("id", [...new Set(all.map((r) => r.person_id))]).eq("is_active", true);
   const userOf = new Map((ppl ?? []).filter((p) => p.user_id).map((p) => [p.id, p.user_id as string]));
-  for (const r of roles) {
+  for (const r of all) {
     const u = userOf.get(r.person_id);
     if (!u) continue;
     const list = out.get(r.yi_chapter) ?? [];

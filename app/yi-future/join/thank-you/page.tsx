@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { JoinHeader } from "@/components/yi-future/brand/JoinHeader";
-import { createServiceClient } from "@/lib/yi-future/supabase/server";
 
 export const metadata: Metadata = {
   title: "You're in — Future 6.0",
@@ -10,55 +9,15 @@ export const metadata: Metadata = {
 export default async function ThankYouPage({
   searchParams,
 }: {
-  searchParams: Promise<{ email?: string; code?: string; returning?: string }>;
+  searchParams: Promise<{ returning?: string }>;
 }) {
-  const { email, code, returning } = await searchParams;
-  const cleanEmail = email?.trim();
-  const accessCode = code?.trim();
+  // Nothing secret is read from the URL: the access code and the chapter
+  // contact were shown on the previous screen from the server's response. A
+  // code in the URL leaks into browser history and logs, and a URL lookup
+  // would let anyone read chapter chairs' phone numbers. Old links that still
+  // carry ?code= / ?email= are ignored.
+  const { returning } = await searchParams;
   const isReturning = returning === "1";
-
-  /* ── Look up chapter chair contact from access code ── */
-  let chapterName: string | null = null;
-  let chairName: string | null = null;
-  let chairEmail: string | null = null;
-  let chairMobile: string | null = null;
-
-  if (accessCode) {
-    try {
-      const svc = await createServiceClient();
-      const { data: delegate } = await svc
-        .schema("future")
-        .from("delegates")
-        .select("chapter_id")
-        .eq("access_code", accessCode)
-        .maybeSingle();
-
-      if (delegate) {
-        const chapterId = (delegate as unknown as { chapter_id: string }).chapter_id;
-        const { data: chapter } = await svc
-          .schema("yi")
-          .from("chapters")
-          .select("name, chair_name, chair_email, chair_mobile")
-          .eq("id", chapterId)
-          .maybeSingle();
-
-        if (chapter) {
-          const ch = chapter as unknown as {
-            name: string;
-            chair_name: string | null;
-            chair_email: string | null;
-            chair_mobile: string | null;
-          };
-          chapterName = ch.name;
-          chairName = ch.chair_name;
-          chairEmail = ch.chair_email;
-          chairMobile = ch.chair_mobile;
-        }
-      }
-    } catch {
-      // Silently fail — the contact card will show the generic fallback
-    }
-  }
 
   return (
     <main className="min-h-screen bg-ivory flex flex-col">
@@ -89,28 +48,17 @@ export default async function ThankYouPage({
             </p>
           </div>
 
-          {/* Access code card */}
-          {accessCode && (
-            <div className="bg-gradient-to-br from-navy to-navy-dark rounded-lg p-6 sm:p-8 text-center">
-              <div className="text-[11px] font-semibold tracking-widest text-yi-gold uppercase mb-3">
-                Your access code
-              </div>
-              <div className="inline-block bg-white/10 border-2 border-yi-gold/50 rounded-xl px-6 sm:px-10 py-4">
-                <div className="text-3xl sm:text-5xl font-mono font-extrabold tracking-[0.3em] text-ivory select-all">
-                  {accessCode}
-                </div>
-              </div>
-              <div className="mt-4 space-y-1">
-                <p className="text-sm font-semibold text-yi-gold">
-                  Save this code — you&apos;ll need it to log in
-                </p>
-                <p className="text-xs text-ivory/60">
-                  Screenshot this page or write it down. This is your key to the
-                  Future 6.0 platform.
-                </p>
-              </div>
-            </div>
-          )}
+          {/* Access code reminder (the code itself was shown on the
+              previous screen; it is never carried in this page's URL) */}
+          <div className="bg-gradient-to-br from-navy to-navy-dark rounded-lg p-6 text-center">
+            <p className="text-sm font-semibold text-yi-gold">
+              Keep your 6-character access code safe — you need it to log in.
+            </p>
+            <p className="mt-1 text-xs text-ivory/70">
+              It was shown on the previous screen. After you log in you can see
+              it again on your home page. Lost it? Ask your chapter team below.
+            </p>
+          </div>
 
           {/* What happens next */}
           <div className="bg-white border border-navy/10 rounded-lg p-6 sm:p-8">
@@ -121,7 +69,7 @@ export default async function ThankYouPage({
               <Step
                 n={1}
                 title="Log in with your access code"
-                body="Use the 6-character code above to log in at any time. Your chapter admin will assign you to a team."
+                body="Use your 6-character access code to log in at any time. Your chapter admin will assign you to a team."
               />
               <Step
                 n={2}
@@ -136,34 +84,15 @@ export default async function ThankYouPage({
             </ol>
           </div>
 
-          {/* Chapter chair contact */}
+          {/* Chapter contact */}
           <div className="bg-white border border-navy/10 rounded-lg p-6 text-center">
             <p className="text-xs font-semibold uppercase tracking-widest text-navy/50 mb-2">
               Your chapter contact
             </p>
-            {chapterName && (
-              <p className="font-bold text-navy">{chapterName}</p>
-            )}
-            {chairName && (
-              <p className="text-sm text-navy/70 mt-1">{chairName}</p>
-            )}
-            {chairEmail && (
-              <p className="text-sm text-navy/70">{chairEmail}</p>
-            )}
-            {chairMobile && (
-              <p className="text-sm text-navy/70">{chairMobile}</p>
-            )}
-            {!chairEmail && !chairMobile && (
-              <p className="text-xs text-navy/50 mt-1">
-                Reach out to your Yi chapter chair for any questions.
-              </p>
-            )}
-            {cleanEmail && (
-              <p className="text-xs text-navy/50 mt-3 pt-3 border-t border-navy/10">
-                Confirmation will also be sent to{" "}
-                <strong className="text-navy">{cleanEmail}</strong>.
-              </p>
-            )}
+            <p className="text-xs text-navy/60">
+              Your chapter contact was shown on the previous screen. Reach out
+              to your Yi chapter chair for any questions.
+            </p>
           </div>
 
           {/* CTA */}

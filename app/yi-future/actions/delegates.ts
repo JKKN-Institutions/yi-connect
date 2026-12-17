@@ -8,8 +8,10 @@ import type { ActionResult } from "./editions";
 import {
   requireFutureAdmin,
   requireChapterAdmin,
+  resolveFutureAccessOrNull,
 } from "@/lib/yi-future/auth/require-access";
 import { safeError } from "@/lib/yi-future/db-error";
+import { getChapterContext } from "@/lib/yi-future/chapter-context";
 
 async function requireAuth(): Promise<void> {
   await requireFutureAdmin();
@@ -176,6 +178,52 @@ export async function regenerateAccessCode(id: string): Promise<ActionResult> {
   if (error) return { ok: false, error: safeError(error.message, "delegates.regenerateAccessCode") };
   revalidatePath("/yi-future/chapter/delegates");
   return { ok: true, message: `New code: ${access_code}` };
+}
+
+// ─── LOOK UP ONE DELEGATE'S ACCESS CODE (chapter admin / national) ──
+// Future 6.0: the email carrying the code never reached 9,233 learners
+// (email quota), so a chapter admin reads the code out to the learner. One
+// code per call, scope-checked here; never returns codes in bulk. Returns an
+// explicit error instead of redirecting so the table row can show it.
+export async function revealDelegateAccessCode(
+  id: string
+): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
+  if (!id) return { ok: false, error: "No delegate selected." };
+  const access = await resolveFutureAccessOrNull();
+  // Same gate the Delegates page itself uses (core-team seat, or a platform
+  // admin switched into this chapter). Re-checked on every call; fail closed.
+  const ctx = await getChapterContext();
+  if (!access && !ctx) {
+    return { ok: false, error: "Please sign in again to see access codes." };
+  }
+  const svc = await createServiceClient();
+  const { data, error } = await svc
+    .schema("future")
+    .from("delegates")
+    .select("chapter_id, access_code")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) {
+    return { ok: false, error: safeError(error.message, "delegates.revealDelegateAccessCode") };
+  }
+  const row = data as { chapter_id: string | null; access_code: string | null } | null;
+  if (!row) return { ok: false, error: "Delegate not found." };
+  // Fail closed: a non-national admin needs a non-null chapter that is theirs.
+  const allowed =
+    access?.isNational === true ||
+    (row.chapter_id !== null &&
+      ((access?.chapterIds.includes(row.chapter_id) ?? false) ||
+        ctx?.chapterId === row.chapter_id));
+  if (!allowed) {
+    return {
+      ok: false,
+      error: "You can only see access codes for delegates of your own chapter.",
+    };
+  }
+  if (!row.access_code) {
+    return { ok: false, error: "This delegate has no access code yet. Use Regen code." };
+  }
+  return { ok: true, code: row.access_code };
 }
 
 // ─── DELETE DELEGATE ────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import { ModuleWelcome } from "@/components/yi-future/guide";
 import { logGuideEvent } from "@/lib/yi-future/guide/actions";
 import { DelegateAnnouncementsPanel } from "@/components/yi-future/announcements/DelegateAnnouncementsPanel";
 import { PendingInviteAlert } from "@/components/yi-future/team/PendingInviteAlert";
+import { CopyCodeButton } from "@/components/yi-future/access-code/CopyCodeButton";
 
 type DelegateView = {
   id: string;
@@ -123,6 +124,26 @@ export default async function DelegateHome() {
           <PushSubscribeButton vapidPublicKey={getVapidPublicKey()} />
         </div>
       </div>
+
+      {/* Access code — always visible to the signed-in learner (it used to
+          show only before they joined a team). The sign-up email often never
+          arrived, so this is where a learner finds their code again. */}
+      {me.access_code && (
+        <section className="bg-white border border-navy/10 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-widest text-navy/50">
+              Your access code
+            </div>
+            <div className="mt-1 text-2xl font-mono font-extrabold tracking-[0.25em] text-navy select-all">
+              {me.access_code}
+            </div>
+            <p className="mt-1 text-xs text-navy/50">
+              Write it down — you need it to log in on another phone or computer.
+            </p>
+          </div>
+          <CopyCodeButton code={me.access_code} />
+        </section>
+      )}
 
       {/* Announcements (hidden when none) */}
       <DelegateAnnouncementsPanel />
@@ -246,9 +267,6 @@ export default async function DelegateHome() {
             >
               Check invitations
             </Link>
-          </div>
-          <div className="mt-4 text-xs text-navy/40">
-            Access code: <span className="font-mono font-bold text-yi-gold">{me.access_code}</span>
           </div>
         </section>
       )}

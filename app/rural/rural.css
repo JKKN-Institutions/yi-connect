@@ -1,0 +1,16 @@
+/* Yi Rural Initiatives tracker (/rural). Scoped under .ri-root; colours are the Yi 2026 palette
+   (Saffron #FD7215, Green #229434, Navy #000066). In the components layer so Tailwind utilities still win. */
+@layer components {
+  .ri-root { min-height: 100dvh; background: #faf8f4; color: #1b1b2f; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Tamil", sans-serif; }
+  :where(.ri-root) .card { border-radius: 1rem; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px rgba(0,0,0,.05); }
+  :where(.ri-root) .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border-radius: .75rem; padding: .75rem 1rem; font-weight: 600; transition: transform .1s; }
+  :where(.ri-root) .btn:active { transform: scale(.98); }
+  :where(.ri-root) .btn-primary { background: #FD7215; color: #fff; }
+  :where(.ri-root) .btn-primary:disabled { opacity: .6; }
+  :where(.ri-root) .btn-ghost { background: #fff; color: #000066; box-shadow: 0 0 0 1px rgba(0,0,102,.15); }
+  :where(.ri-root) .field { display: block; width: 100%; border-radius: .75rem; border: 1px solid rgba(0,0,0,.15); background: #fff; padding: .75rem; font-size: 1rem; outline: none; }
+  :where(.ri-root) .field:focus { border-color: #FD7215; box-shadow: 0 0 0 2px rgba(253,114,21,.3); }
+  :where(.ri-root) .label { margin-bottom: .25rem; display: block; font-size: .875rem; font-weight: 500; color: rgba(0,0,0,.7); }
+  :where(.ri-root) .chip { display: inline-flex; align-items: center; border-radius: 9999px; padding: .125rem .625rem; font-size: .75rem; font-weight: 600; }
+  :where(.ri-root) h1, :where(.ri-root) h2 { font-weight: 800; }
+}

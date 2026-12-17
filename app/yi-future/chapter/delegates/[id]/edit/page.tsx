@@ -3,6 +3,8 @@ import { createServiceClient } from "@/lib/yi-future/supabase/server";
 import { getChapterContext } from "@/lib/yi-future/chapter-context";
 import { updateDelegate } from "@/app/yi-future/actions/delegates";
 import { FormLayout, Field, SubmitRow } from "@/components/yi-future/admin/FormLayout";
+import { ActionResultForm } from "@/components/yi-future/admin/ActionResultForm";
+import { moveLearnerToChapter } from "@/app/yi-future/actions/move-learner";
 
 type Delegate = {
   id: string;
@@ -44,6 +46,20 @@ async function getColleges(
   return (data as unknown as { id: string; name: string }[]) ?? [];
 }
 
+async function getOtherChapters(
+  excludeChapterId: string
+): Promise<{ id: string; name: string; city: string | null }[]> {
+  const svc = await createServiceClient();
+  const { data } = await svc
+    .schema("yi")
+    .from("chapters")
+    .select("id, name, city")
+    .eq("is_active", true)
+    .neq("id", excludeChapterId)
+    .order("name", { ascending: true });
+  return (data as { id: string; name: string; city: string | null }[] | null) ?? [];
+}
+
 export default async function EditDelegatePage({
   params,
 }: {
@@ -59,11 +75,28 @@ export default async function EditDelegatePage({
     redirect("/yi-future/chapter/delegates");
   }
 
-  const colleges = await getColleges(ctx.chapterId);
+  const [colleges, otherChapters] = await Promise.all([
+    getColleges(ctx.chapterId),
+    getOtherChapters(ctx.chapterId),
+  ]);
 
   async function action(formData: FormData) {
     "use server";
     await updateDelegate(id, formData);
+  }
+
+  /**
+   * Learner picked the wrong chapter/city (Director, 17 Dec 2026). Moves this
+   * ONE learner, even off a locked team; rules and the record live in
+   * moveLearnerToChapter.
+   */
+  async function moveChapterAction(formData: FormData) {
+    "use server";
+    return await moveLearnerToChapter({
+      delegateId: id,
+      toChapterId: String(formData.get("to_chapter_id") ?? ""),
+      reason: String(formData.get("reason") ?? "").trim() || undefined,
+    });
   }
 
   return (
@@ -139,6 +172,52 @@ export default async function EditDelegatePage({
           cancelHref="/yi-future/chapter/delegates"
         />
       </form>
+
+      <section className="mt-8 pt-5 border-t border-navy/10 space-y-2">
+        <h3 className="text-sm font-bold text-navy">
+          Wrong chapter? Move this learner
+        </h3>
+        <p className="text-xs text-navy/60">
+          For a learner who picked the wrong chapter or city. They are taken off
+          their team here (even if it is locked) and appear in the new
+          chapter without a team. If they are their team&apos;s captain and
+          others are on the team, make someone else captain first. Your name
+          and the reason are recorded.
+        </p>
+        <ActionResultForm action={moveChapterAction} className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <select
+              name="to_chapter_id"
+              required
+              defaultValue=""
+              className="flex-1 min-w-[200px] px-3 py-2 border border-navy/20 rounded-md text-sm bg-white"
+            >
+              <option value="" disabled>
+                — pick the right chapter —
+              </option>
+              {otherChapters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.city && c.city !== c.name ? ` (${c.city})` : ""}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              name="reason"
+              maxLength={500}
+              placeholder="Why (optional) — e.g. college is in Vellore"
+              className="flex-1 min-w-[200px] px-3 py-2 border border-navy/20 rounded-md text-sm bg-white"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-md border-2 border-navy text-navy text-sm font-semibold hover:bg-navy hover:text-ivory"
+            >
+              Move to chapter
+            </button>
+          </div>
+        </ActionResultForm>
+      </section>
     </FormLayout>
   );
 }

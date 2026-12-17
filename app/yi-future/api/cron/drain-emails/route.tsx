@@ -38,7 +38,12 @@ async function sendViaResend(row: LogRow): Promise<{ ok: boolean; error?: string
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        from: "Future 6.0 <hello@yifuture-platform.vercel.app>",
+        // Same verified sender as lib/yi-future/email.ts: the old
+        // hello@yifuture-platform.vercel.app is not a verified domain, so the
+        // email service refused every mail sent from here.
+        from:
+          process.env.YI_FUTURE_FROM_EMAIL ??
+          "Yi YUVA Future 6.0 <noreply@jkkn.ai>",
         to: [row.recipient_email],
         subject,
         text,

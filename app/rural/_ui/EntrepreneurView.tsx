@@ -5,6 +5,7 @@ import { riDb } from "@/lib/rural/db";
 import { signedUrls } from "@/lib/rural/media";
 import { helpKind, rupees, STAGES, stageLabel } from "@/lib/rural/constants";
 import { NoAccess, Shell, StageChip } from "./Shell";
+import { ClearDraft } from "./Draft";
 
 const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const fmtMonth = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" });
@@ -35,6 +36,7 @@ export async function EntrepreneurView({ v, id, sp }: { v: RuralViewer; id: stri
 
   return (
     <Shell v={v} back={{ href: `${b}/chapter?c=${e.chapter_id}`, label: `${chapter.name} chapter` }}>
+      {(sp.new || sp.saved) && <ClearDraft keys={sp.new ? ["new"] : [`log-${e.id}`]} />}
       {sp.new && (
         <div className="mb-3 rounded-2xl bg-[#229434] p-4 text-white">
           <div className="text-sm">Signed up. Their Yi RI ID is</div>

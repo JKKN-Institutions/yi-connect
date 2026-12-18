@@ -23,7 +23,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <LangToggle lang={lang} />
       <h1 className="text-xl font-black text-[#000066]">{t.logTitle(e.full_name)}</h1>
       <p className="mb-4 text-sm text-black/55">{e.ri_code} · {t.logSteps}</p>
-      <LogForm action={logHelp.bind(null, e.id)} kinds={HELP_KINDS} stages={STAGES} today={indiaToday()} currentStage={e.stage} lang={lang} />
+      <LogForm draftKey={`log-${e.id}`} action={logHelp.bind(null, e.id)} kinds={HELP_KINDS} stages={STAGES} today={indiaToday()} currentStage={e.stage} lang={lang} />
     </Shell>
   );
 }

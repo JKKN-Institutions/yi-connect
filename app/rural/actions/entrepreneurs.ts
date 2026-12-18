@@ -1,5 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { ruralTeamUserIds, sendRuralAlert } from "@/lib/rural/push";
 import { allChapters, canSeeChapter, getRuralAccess } from "@/lib/rural/access";
 import { getEntrepreneur } from "@/lib/rural/data";
 import { cleanPhone, indiaToday, riDb } from "@/lib/rural/db";
@@ -55,6 +57,14 @@ export async function createEntrepreneur(_prev: NewState, form: FormData): Promi
     if (error.code === "23505") return back("This mobile number was just signed up by someone else. Search for it before trying again.");
     return back("Could not save. Please try again.");
   }
+  const chName = chap?.name ?? "A";
+  const actor = user.userId;
+  after(async () => {
+    // Counts only: the alert shows on lock screens.
+    const { count } = await riDb().from("ri_entrepreneurs").select("id", { count: "exact", head: true }).eq("chapter_id", chapterId).eq("is_demo", false);
+    const to = (await ruralTeamUserIds({ chapterName: chap?.name, national: true })).filter((id) => id !== actor);
+    await sendRuralAlert(to, { title: "Yi RI: new sign-up", body: `${chName} chapter signed up an entrepreneur. ${count ?? "?"} signed up in ${chName} so far.`, url: `/rural/chapter?c=${chapterId}`, tag: `ri-signup-${chapterId}` });
+  });
   redirect(`/rural/e/${data.id}?new=1`);
 }
 

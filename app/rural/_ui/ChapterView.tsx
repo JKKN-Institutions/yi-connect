@@ -5,6 +5,7 @@ import { signedUrls } from "@/lib/rural/media";
 import { GAP_DAYS, rupees } from "@/lib/rural/constants";
 import { NoAccess, Shell, Stat } from "./Shell";
 import { EntCard } from "./EntCard";
+import { AppCard } from "./AppCard";
 
 export async function ChapterView({ v, c, q }: { v: RuralViewer; c?: string; q?: string }) {
   const b = v.base;
@@ -49,6 +50,7 @@ export async function ChapterView({ v, c, q }: { v: RuralViewer; c?: string; q?:
         </div>
         {!v.demo && <Link href={`${b}/new?c=${chapter.id}`} className="btn btn-primary text-sm">➕ Sign up entrepreneur</Link>}
       </div>
+      {!v.demo && <AppCard />}
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Signed up" value={all.length} />
         <Stat label={`Need help (>${GAP_DAYS} days)`} value={gaps.length} tone={gaps.length ? "red" : "green"} />

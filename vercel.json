@@ -32,6 +32,14 @@
     {
       "path": "/yiq/api/cron/round-lifecycle",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/rural/api/cron/help-reminder",
+      "schedule": "30 3 * * 1"
+    },
+    {
+      "path": "/rural/api/cron/income-reminder",
+      "schedule": "30 3 2 * *"
     }
   ],
   "headers": [

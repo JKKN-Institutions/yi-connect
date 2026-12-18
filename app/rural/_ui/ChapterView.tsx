@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { canSeeChapter, type RuralViewer } from "@/lib/rural/access";
-import { isGap, listEntrepreneurs } from "@/lib/rural/data";
+import { daysSince, isGap, listEntrepreneurs } from "@/lib/rural/data";
 import { signedUrls } from "@/lib/rural/media";
 import { GAP_DAYS, rupees } from "@/lib/rural/constants";
 import { NoAccess, Shell, Stat } from "./Shell";
 import { EntCard } from "./EntCard";
 import { AppCard } from "./AppCard";
 
-export async function ChapterView({ v, c, q }: { v: RuralViewer; c?: string; q?: string }) {
+export async function ChapterView({ v, c, q, due }: { v: RuralViewer; c?: string; q?: string; due?: boolean }) {
   const b = v.base;
   let chapter = v.chapters.find((x) => x.id === c);
   if (c && !chapter) {
@@ -36,6 +36,8 @@ export async function ChapterView({ v, c, q }: { v: RuralViewer; c?: string; q?:
   const needle = (q ?? "").trim().toLowerCase();
   const rows = needle ? all.filter((e) => [e.full_name, e.ri_code, e.business_name, e.village, e.business_type].join(" ").toLowerCase().includes(needle)) : all;
   const gaps = all.filter(isGap);
+  // ?due=1 comes from the weekly reminder: it counts only people signed up 30+ days ago.
+  const shownGaps = due ? gaps.filter((e) => (daysSince(e.created_at) ?? 0) >= GAP_DAYS) : gaps;
   const photos = await signedUrls(all.map((e) => e.photo_path));
   const tracked = all.filter((e) => e.start_monthly_income != null && e.latest_income != null);
   const uplift = tracked.reduce((s, e) => s + (e.latest_income! - e.start_monthly_income!), 0);
@@ -57,10 +59,13 @@ export async function ChapterView({ v, c, q }: { v: RuralViewer; c?: string; q?:
         <Stat label="Monthly income added" value={rupees(uplift)} tone="green" sub={`${tracked.length} tracked`} />
       </div>
       {gaps.length > 0 && (
-        <section className="mt-5">
+        <section id="needs-attention" className="mt-5">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-red-600">Needs attention</h2>
           <p className="mb-2 text-xs text-black/55">No help logged in the last {GAP_DAYS} days. Tap one and log what you did, or plan the next step.</p>
-          <div className="grid gap-2">{gaps.map((e) => <EntCard key={e.id} e={e} base={b} photo={photos[e.photo_path ?? ""]} />)}</div>
+          {due && shownGaps.length < gaps.length && (
+            <p className="mb-2 text-xs text-black/55">Showing the {shownGaps.length} from your reminder (signed up {GAP_DAYS}+ days ago). <Link href={`${b}/chapter?c=${chapter.id}`} className="underline">Show all {gaps.length}</Link></p>
+          )}
+          <div className="grid gap-2">{shownGaps.map((e) => <EntCard key={e.id} e={e} base={b} photo={photos[e.photo_path ?? ""]} />)}</div>
         </section>
       )}
       <section className="mt-5">

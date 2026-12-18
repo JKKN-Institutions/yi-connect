@@ -7,9 +7,8 @@
  */
 import "server-only";
 import { riDb, indiaToday } from "./db";
-import { withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
-import { RURAL_APP, CHAPTER_ROLES, NATIONAL_ROLES, GAP_DAYS } from "./constants";
-import { sendRuralAlert, type RuralAlert } from "./push";
+import { GAP_DAYS } from "./constants";
+import { chapterTeamUserIds, readAll, ruralTeamUserIds, sendRuralAlert, type RuralAlert } from "./push";
 
 export type ReminderKind = "help-gap" | "income";
 
@@ -17,18 +16,6 @@ export type ChapterReminder = {
   chapter_id: string; chapter: string; count: number; recipients: number; alert: RuralAlert;
   result?: { sent: number; failed: number; skipped?: string };
 };
-
-const PAGE = 1000; // PostgREST returns at most this many rows per request: read in pages.
-
-async function readAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
-    if (error) throw new Error("Could not read RI data for reminders");
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) return out;
-  }
-}
 
 const shiftDays = (ymd: string, days: number) => {
   const d = new Date(ymd + "T00:00:00Z");
@@ -96,30 +83,6 @@ async function countsByChapter(kind: ReminderKind): Promise<{ counts: Map<string
   return { counts, lastMonthName };
 }
 
-/** Login ids of each chapter's RI team (app='rural': ri_chair / ri_co_chair / ri_member) plus its Chapter Chair and
- *  Co-Chair (app='yi': chapter_chair / chapter_co_chair), keyed by chapter name. Director box 17 Dec 10:2x. */
-async function riTeamsByChapter(chapterNames: string[]): Promise<Map<string, string[]>> {
-  const dir = riDb().schema("yi_directory");
-  const out = new Map<string, string[]>();
-  if (!chapterNames.length) return out;
-  const { data: roles } = await dir.from("role_assignments").select("person_id, yi_chapter")
-    .eq("app", RURAL_APP).eq("is_active", true).in("role", CHAPTER_ROLES.map((r) => r.key)).in("yi_chapter", chapterNames);
-  const { data: chairs } = await dir.from("role_assignments").select("person_id, yi_chapter")
-    .eq("app", "yi").eq("is_active", true).in("role", ["chapter_chair", "chapter_co_chair"]).in("yi_chapter", chapterNames);
-  const all = [...(roles ?? []), ...(chairs ?? [])];
-  if (!all.length) return out;
-  const { data: ppl } = await dir.from("people").select("id, user_id").in("id", [...new Set(all.map((r) => r.person_id))]).eq("is_active", true);
-  const userOf = new Map((ppl ?? []).filter((p) => p.user_id).map((p) => [p.id, p.user_id as string]));
-  for (const r of all) {
-    const u = userOf.get(r.person_id);
-    if (!u) continue;
-    const list = out.get(r.yi_chapter) ?? [];
-    if (!list.includes(u)) list.push(u);
-    out.set(r.yi_chapter, list);
-  }
-  return out;
-}
-
 export const pushConfigured = () => Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 
 /**
@@ -129,9 +92,10 @@ export const pushConfigured = () => Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC
 export async function runRiReminder(kind: ReminderKind, opts: { dryRun?: boolean } = {}): Promise<ChapterReminder[]> {
   const { counts, lastMonthName } = await countsByChapter(kind);
   if (!counts.size) return [];
-  const { data: chapters } = await riDb().schema("yi").from("chapters").select("id, name").in("id", [...counts.keys()]);
+  const { data: chapters, error } = await riDb().schema("yi").from("chapters").select("id, name").in("id", [...counts.keys()]);
+  if (error) throw new Error("Could not read chapters for reminders");
   const nameOf = new Map((chapters ?? []).map((c) => [c.id as string, c.name as string]));
-  const teams = await riTeamsByChapter([...new Set(nameOf.values())]);
+  const teams = await chapterTeamUserIds([...new Set(nameOf.values())]);
 
   const out: ChapterReminder[] = [];
   for (const [chapterId, count] of counts) {
@@ -198,24 +162,11 @@ async function quietChapterNames(): Promise<string[]> {
   return (data ?? []).map((c) => c.name as string).sort((a, b) => a.localeCompare(b));
 }
 
-/** Login ids of the national RI team, leaving out roles that are switched off, not started or expired. */
-async function nationalTeamUserIds(): Promise<string[]> {
-  const dir = riDb().schema("yi_directory");
-  const { data: roles, error } = await dir.from("role_assignments").select("person_id, valid_from, valid_until")
-    .eq("app", RURAL_APP).eq("is_active", true).in("role", NATIONAL_ROLES);
-  if (error) throw new Error("Could not read the national RI team");
-  const ids = [...new Set((roles ?? []).filter((r) => withinValidityWindow(r.valid_from, r.valid_until)).map((r) => r.person_id as string))];
-  if (!ids.length) return [];
-  const { data: ppl, error: pplError } = await dir.from("people").select("user_id").in("id", ids).eq("is_active", true);
-  if (pplError) throw new Error("Could not read the national RI team");
-  return [...new Set((ppl ?? []).map((p) => p.user_id as string | null).filter((u): u is string => Boolean(u)))];
-}
-
 /** Work out (and unless dryRun, send) the one quiet-chapters alert. No quiet chapter: nothing is sent. */
 export async function runQuietChaptersAlert(opts: { dryRun?: boolean } = {}): Promise<QuietAlert> {
   const chapters = await quietChapterNames();
   if (!chapters.length) return { chapters, recipients: 0, alert: null, result: { sent: 0, failed: 0, skipped: "none-quiet" } };
-  const to = await nationalTeamUserIds();
+  const to = await ruralTeamUserIds({ national: true });
   const alert = quietAlertText(chapters);
   const result = opts.dryRun ? { sent: 0, failed: 0, skipped: "dry-run" } : await sendRuralAlert(to, alert);
   return { chapters, recipients: to.length, alert, result };

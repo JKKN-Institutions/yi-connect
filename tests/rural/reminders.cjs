@@ -7,9 +7,15 @@
 //   RI_REMINDERS_ENABLED=true VAPID_PRIVATE_KEY= next dev -p 3203   (MODE=nokeys)
 //   MODE=on BASE=http://localhost:3203 node --env-file=.env.local tests/rural/reminders.cjs
 const { createClient } = require("@supabase/supabase-js");
+const { execFileSync } = require("node:child_process");
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL, SVC = process.env.SUPABASE_SERVICE_ROLE_KEY, SECRET = process.env.CRON_SECRET;
 if (!/^http:\/\/127\.0\.0\.1:/.test(URL_)) { console.error("Refusing: this test only runs against a local database."); process.exit(2); }
+const DB_URL = process.env.LOCAL_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:56422/postgres";
+if (!/@127\.0\.0\.1:\d+\//.test(DB_URL)) { console.error("Refusing: LOCAL_DB_URL must be 127.0.0.1."); process.exit(2); }
+const sql = (q) => execFileSync("psql", [DB_URL, "-v", "ON_ERROR_STOP=1", "-Atqc", q], { encoding: "utf8" });
+const DIR_TABLES = ["role_assignments", "people"];
+const readable = (t, yes) => sql(`${yes ? "grant select on" : "revoke select on"} yi_directory.${t} ${yes ? "to" : "from"} service_role`);
 const BASE = process.env.BASE ?? "http://localhost:3203", MODE = process.env.MODE ?? "on";
 const sb = createClient(URL_, SVC, { auth: { persistSession: false } });
 const yc = sb.schema("yi_connect"), dir = sb.schema("yi_directory");
@@ -23,6 +29,7 @@ const ist = new Date(Date.now() + 5.5 * 3600_000);
 const lastMonth = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
 
 async function cleanup() {
+  if (MODE === "on") for (const t of DIR_TABLES) readable(t, true); // in case an earlier run was killed half-way
   await yc.from("ri_entrepreneurs").delete().eq("is_demo", true).eq("full_name", "LOCAL Demo");
   await yc.from("ri_entrepreneurs").delete().eq("is_demo", false).in("phone", Array.from({ length: 20 }, (_, i) => PHONE(i)));
   const { data: list } = await sb.auth.admin.listUsers({ perPage: 1000 });
@@ -96,6 +103,18 @@ async function quietChecks(chs, other) {
   ok(one?.recipients === 2, `quiet: goes to 2 current national roles; expired, future, switched-off, platform and chapter roles left out (got ${one?.recipients})`);
   ok(one?.alert?.title === "Yi RI: chapters that may need a hand" && one.alert.url === "/rural/national" && one.alert.tag === "ri-quiet-chapters", "quiet: title, link and fixed tag");
 
+  // A failed read of roles or people must be an error (500), never "no-one to send to".
+  const routes = ["/rural/api/cron/help-reminder", "/rural/api/cron/income-reminder", QUIET];
+  for (const t of DIR_TABLES) {
+    readable(t, false);
+    try {
+      for (const path of routes) {
+        const r = await call(`${path}?dry=1`, auth);
+        ok(r.status === 500 && r.body?.error === "failed", `${path.split("/").pop()}: cannot read ${t} -> 500 (got ${r.status} ${JSON.stringify(r.body).slice(0, 60)})`);
+      }
+    } finally { readable(t, true); }
+  }
+
   const [a, b, c, d, e, f] = chs.filter((x) => !["Erode", "Trichy", other.name].includes(x.name));
   await help(await add(8, a, 60), 35, 35);                // a: last entry 35 days ago -> quiet
   await income(await add(9, b, 60), "2026-01-01", 31);    // b: income typed in 31 days ago -> quiet
@@ -130,6 +149,14 @@ async function quietChecks(chs, other) {
   await user("erode-ri-chair", [["rural", "ri_chair", "Erode"]]);
   await user("erode-ri-member", [["rural", "ri_member", "Erode"]]);
   await user("erode-chapter-chair", [["yi", "chapter_chair", "Erode"]]);
+  // Erode chapter name typed in other capitals still counts (page access ignores capitals too), and so does an
+  // end date still ahead. Ended, not-started and switched-off roles do not. Erode total = 5 people.
+  await user("erode-caps", [["rural", "ri_co_chair", "ERODE"]]);
+  await user("erode-lower-chair", [["yi", "chapter_co_chair", "erode", { valid_until: daysAgo(-5) }]]);
+  await user("erode-ended", [["rural", "ri_member", "Erode", { valid_until: daysAgo(1) }]]);
+  await user("erode-chair-ended", [["yi", "chapter_chair", "Erode", { valid_until: daysAgo(1) }]]);
+  await user("erode-not-started", [["rural", "ri_member", "Erode", { valid_from: daysAgo(-5) }]]);
+  await user("erode-off", [["rural", "ri_member", "Erode", { is_active: false }]]);
   await user("trichy-ri-chair", [["rural", "ri_chair", "Trichy"]]);
 
   // Erode: help gap = 1 and 4 (2 people); income missing = 2 and 4 (2 people); 3 is new this month, counted in neither.
@@ -172,7 +199,7 @@ async function quietChecks(chs, other) {
         const by = Object.fromEntries(rows.map((c) => [c.chapter, c]));
         for (const [ch, n] of Object.entries(want)) ok(by[ch]?.count === n, `${k}: ${ch} count ${n} (got ${by[ch]?.count})`);
         ok(!by.Trichy, `${k}: Trichy (count 0) is skipped`);
-        ok(by.Erode?.recipients === 3, `${k}: Erode goes to RI chair + member + Chapter Chair (got ${by.Erode?.recipients})`);
+        ok(by.Erode?.recipients === 5, `${k}: Erode goes to its 5 current people, whatever the capitals; ended, not-started and off roles left out (got ${by.Erode?.recipients})`);
         ok(by[other.name]?.recipients === 0, `${k}: ${other.name} has no RI team -> nobody`);
         const text = rows.map((c) => c.alert.title + c.alert.body).join(" ");
         ok(!/LOCAL|98222|1000|₹/.test(text), `${k}: no names, phones or income in the alert text`);

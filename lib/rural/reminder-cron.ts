@@ -1,5 +1,5 @@
 /**
- * Shared body of the two RI reminder cron routes (app/rural/api/cron/*-reminder).
+ * Shared body of the RI cron routes (app/rural/api/cron/*).
  *
  * Auth: same pattern as app/yi-future/api/cron/lock-teams: header X-Cron-Secret matching
  * CRON_SECRET, OR `Authorization: Bearer <CRON_SECRET>` (what Vercel Cron sends). Fails CLOSED
@@ -11,9 +11,9 @@
  */
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
-import { pushConfigured, runRiReminder, type ReminderKind } from "./reminders";
+import { pushConfigured, runQuietChaptersAlert, runRiReminder, type ReminderKind } from "./reminders";
 
-export async function handleReminderCron(request: NextRequest, kind: ReminderKind) {
+export async function handleReminderCron(request: NextRequest, kind: ReminderKind | "quiet-chapters") {
   const cronSecret = process.env.CRON_SECRET;
   const incomingSecret = request.headers.get("x-cron-secret");
   const bearer = request.headers.get("authorization");
@@ -33,6 +33,11 @@ export async function handleReminderCron(request: NextRequest, kind: ReminderKin
   }
 
   try {
+    if (kind === "quiet-chapters") {
+      const r = await runQuietChaptersAlert({ dryRun });
+      console.log(JSON.stringify({ tag, verdict: "ran", dryRun, chapters: r.chapters.length, sent: r.result.sent }));
+      return NextResponse.json({ kind, dryRun, ...r });
+    }
     const chapters = await runRiReminder(kind, { dryRun });
     const sent = chapters.reduce((n, c) => n + (c.result?.sent ?? 0), 0);
     console.log(JSON.stringify({ tag, verdict: "ran", dryRun, chapters: chapters.length, sent }));

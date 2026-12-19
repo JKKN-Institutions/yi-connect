@@ -1,13 +1,14 @@
 /**
- * Timed RI reminders (weekly "no help in 30 days", monthly "add last month's income").
+ * Timed RI reminders (weekly "no help in 30 days", monthly "add last month's income"), plus the
+ * monthly "chapters that have gone quiet" alert to the national RI team.
  * SERVER ONLY, and never exported from a "use server" file: only the cron routes call these.
  * Alert text shows on lock screens: counts and the chapter name only, never a person's name,
  * phone or income. Made-up demo people (is_demo) are never counted.
  */
 import "server-only";
 import { riDb, indiaToday } from "./db";
-import { RURAL_APP, CHAPTER_ROLES, GAP_DAYS } from "./constants";
-import { sendRuralAlert, type RuralAlert } from "./push";
+import { GAP_DAYS } from "./constants";
+import { chapterTeamUserIds, readAll, ruralTeamUserIds, sendRuralAlert, type RuralAlert } from "./push";
 
 export type ReminderKind = "help-gap" | "income";
 
@@ -15,18 +16,6 @@ export type ChapterReminder = {
   chapter_id: string; chapter: string; count: number; recipients: number; alert: RuralAlert;
   result?: { sent: number; failed: number; skipped?: string };
 };
-
-const PAGE = 1000; // PostgREST returns at most this many rows per request: read in pages.
-
-async function readAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await build(from, from + PAGE - 1);
-    if (error) throw new Error("Could not read RI data for reminders");
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) return out;
-  }
-}
 
 const shiftDays = (ymd: string, days: number) => {
   const d = new Date(ymd + "T00:00:00Z");
@@ -94,30 +83,6 @@ async function countsByChapter(kind: ReminderKind): Promise<{ counts: Map<string
   return { counts, lastMonthName };
 }
 
-/** Login ids of each chapter's RI team (app='rural': ri_chair / ri_co_chair / ri_member) plus its Chapter Chair and
- *  Co-Chair (app='yi': chapter_chair / chapter_co_chair), keyed by chapter name. Director box 17 Dec 10:2x. */
-async function riTeamsByChapter(chapterNames: string[]): Promise<Map<string, string[]>> {
-  const dir = riDb().schema("yi_directory");
-  const out = new Map<string, string[]>();
-  if (!chapterNames.length) return out;
-  const { data: roles } = await dir.from("role_assignments").select("person_id, yi_chapter")
-    .eq("app", RURAL_APP).eq("is_active", true).in("role", CHAPTER_ROLES.map((r) => r.key)).in("yi_chapter", chapterNames);
-  const { data: chairs } = await dir.from("role_assignments").select("person_id, yi_chapter")
-    .eq("app", "yi").eq("is_active", true).in("role", ["chapter_chair", "chapter_co_chair"]).in("yi_chapter", chapterNames);
-  const all = [...(roles ?? []), ...(chairs ?? [])];
-  if (!all.length) return out;
-  const { data: ppl } = await dir.from("people").select("id, user_id").in("id", [...new Set(all.map((r) => r.person_id))]).eq("is_active", true);
-  const userOf = new Map((ppl ?? []).filter((p) => p.user_id).map((p) => [p.id, p.user_id as string]));
-  for (const r of all) {
-    const u = userOf.get(r.person_id);
-    if (!u) continue;
-    const list = out.get(r.yi_chapter) ?? [];
-    if (!list.includes(u)) list.push(u);
-    out.set(r.yi_chapter, list);
-  }
-  return out;
-}
-
 export const pushConfigured = () => Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 
 /**
@@ -127,9 +92,10 @@ export const pushConfigured = () => Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC
 export async function runRiReminder(kind: ReminderKind, opts: { dryRun?: boolean } = {}): Promise<ChapterReminder[]> {
   const { counts, lastMonthName } = await countsByChapter(kind);
   if (!counts.size) return [];
-  const { data: chapters } = await riDb().schema("yi").from("chapters").select("id, name").in("id", [...counts.keys()]);
+  const { data: chapters, error } = await riDb().schema("yi").from("chapters").select("id, name").in("id", [...counts.keys()]);
+  if (error) throw new Error("Could not read chapters for reminders");
   const nameOf = new Map((chapters ?? []).map((c) => [c.id as string, c.name as string]));
-  const teams = await riTeamsByChapter([...new Set(nameOf.values())]);
+  const teams = await chapterTeamUserIds([...new Set(nameOf.values())]);
 
   const out: ChapterReminder[] = [];
   for (const [chapterId, count] of counts) {
@@ -144,4 +110,64 @@ export async function runRiReminder(kind: ReminderKind, opts: { dryRun?: boolean
     out.push(row);
   }
   return out.sort((a, b) => a.chapter.localeCompare(b.chapter));
+}
+
+// ── Monthly: tell the national RI team which chapters have gone quiet ──────────────────────
+
+export type QuietAlert = {
+  chapters: string[]; recipients: number; alert: RuralAlert | null;
+  result: { sent: number; failed: number; skipped?: string };
+};
+
+const QUIET_NAMES_SHOWN = 3;
+
+/** Exact text of the quiet-chapters alert: chapter names and a count, nothing about any person. */
+export function quietAlertText(names: string[]): RuralAlert {
+  const more = names.length - QUIET_NAMES_SHOWN;
+  const list = names.slice(0, QUIET_NAMES_SHOWN).join(", ") + (more > 0 ? ` and ${more} more` : "");
+  return {
+    title: "Yi RI: chapters that may need a hand",
+    body: `${names.length === 1 ? "1 chapter has" : `${names.length} chapters have`} added nothing for ${GAP_DAYS} days: ${list}.`,
+    url: "/rural/national",
+    tag: "ri-quiet-chapters",
+  };
+}
+
+/**
+ * Names of quiet chapters, A to Z. Quiet = someone there is due for a reminder now (either kind above),
+ * someone real signed up 30+ days ago, and no help or income was typed in for any real entrepreneur of
+ * the chapter in the last 30 days. "Typed in" is created_at, so help dated long ago but added
+ * last week still counts as the chapter being active.
+ */
+async function quietChapterNames(): Promise<string[]> {
+  const db = riDb();
+  const since = new Date(Date.now() - GAP_DAYS * 86400_000).toISOString();
+  const [gap, income, ents, helps, incomes] = await Promise.all([
+    countsByChapter("help-gap"),
+    countsByChapter("income"),
+    readAll<{ id: string; chapter_id: string; created_at: string }>((a, b) =>
+      db.from("ri_entrepreneurs").select("id, chapter_id, created_at").eq("is_demo", false).order("id").range(a, b)),
+    readAll<{ entrepreneur_id: string }>((a, b) =>
+      db.from("ri_help_logs").select("entrepreneur_id").gte("created_at", since).order("id").range(a, b)),
+    readAll<{ entrepreneur_id: string }>((a, b) =>
+      db.from("ri_income_entries").select("entrepreneur_id").gte("created_at", since).order("id").range(a, b)),
+  ]);
+  const touched = new Set([...helps, ...incomes].map((r) => r.entrepreneur_id));
+  const active = new Set(ents.filter((e) => touched.has(e.id)).map((e) => e.chapter_id));
+  const established = new Set(ents.filter((e) => Date.parse(e.created_at) <= Date.parse(since)).map((e) => e.chapter_id));
+  const quiet = [...new Set([...gap.counts.keys(), ...income.counts.keys()])].filter((c) => established.has(c) && !active.has(c));
+  if (!quiet.length) return [];
+  const { data, error } = await db.schema("yi").from("chapters").select("name").in("id", quiet);
+  if (error) throw new Error("Could not read chapters for the quiet-chapters alert");
+  return (data ?? []).map((c) => c.name as string).sort((a, b) => a.localeCompare(b));
+}
+
+/** Work out (and unless dryRun, send) the one quiet-chapters alert. No quiet chapter: nothing is sent. */
+export async function runQuietChaptersAlert(opts: { dryRun?: boolean } = {}): Promise<QuietAlert> {
+  const chapters = await quietChapterNames();
+  if (!chapters.length) return { chapters, recipients: 0, alert: null, result: { sent: 0, failed: 0, skipped: "none-quiet" } };
+  const to = await ruralTeamUserIds({ national: true });
+  const alert = quietAlertText(chapters);
+  const result = opts.dryRun ? { sent: 0, failed: 0, skipped: "dry-run" } : await sendRuralAlert(to, alert);
+  return { chapters, recipients: to.length, alert, result };
 }

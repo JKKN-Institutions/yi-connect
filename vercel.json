@@ -40,6 +40,10 @@
     {
       "path": "/rural/api/cron/income-reminder",
       "schedule": "30 3 2 * *"
+    },
+    {
+      "path": "/rural/api/cron/quiet-chapters",
+      "schedule": "30 3 5 * *"
     }
   ],
   "headers": [

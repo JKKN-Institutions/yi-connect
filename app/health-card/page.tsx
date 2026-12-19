@@ -8,9 +8,17 @@ export const dynamic = "force-dynamic";
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <header className="hc-top">
-        <h1>Yi Chapter Health Card</h1>
-        <p>One card per activity. It counts the moment you file it.</p>
+      <header className="hc-head">
+        <div className="hc-head-row">
+          <h1 className="hc-brand">
+            <span className="hc-brand-mark" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+            Yi Health Card
+          </h1>
+        </div>
       </header>
       <div className="hc-stripe" />
       <main className="hc-wrap">{children}</main>
@@ -25,8 +33,8 @@ export default async function HealthCardPage({ searchParams }: { searchParams: P
     return (
       <Shell>
         <HealthCardSignIn />
-        <p className="hc-muted" style={{ marginTop: "1rem" }}>
-          Want to see it first? <a className="hc-link" href="/health-card/demo">Try the demo</a> (nothing is saved).
+        <p className="hc-muted">
+          Want to see it first? <a className="hc-link" href="/health-card/demo">Try the demo</a>. Nothing is saved there.
         </p>
       </Shell>
     );
@@ -42,12 +50,12 @@ export default async function HealthCardPage({ searchParams }: { searchParams: P
     if (!card || !chairOf.includes(card.chapter_label)) {
       return (
         <Shell>
-          <section className="hc-unsent" role="alert">
+          <section className="hc-notice" role="alert">
             <strong>You can&apos;t correct this card.</strong>
             <div>Only the Chair or Co-Chair of the card&apos;s chapter can correct it. If that is you, ask the national team to check your chapter role in Yi Connect.</div>
           </section>
-          <p style={{ marginTop: "1rem" }}>
-            <a className="hc-link" href="/health-card">Back to the Health Card</a>
+          <p className="hc-page-foot">
+            <a className="hc-btn hc-ghost hc-wide" href="/health-card">Back to the Health Card</a>
           </p>
         </Shell>
       );

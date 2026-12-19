@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarCheck, Check, ChevronLeft, ChevronRight, Copy, MessageCircleQuestion, RotateCcw, Search, WifiOff } from "lucide-react";
 import type { ChapterOption } from "@/lib/health-card-national/chapters";
 import {
   PROFILE_QUESTIONS,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/health-card-national/queue";
 import {
   COUNT_METHODS,
+  PEOPLE_COUNT_QUESTIONS,
   description,
   looksRecurring,
   normDescription,
@@ -39,6 +41,22 @@ import {
 } from "@/lib/health-card-national/checks";
 
 export type FormProfile = { name: string; role: string; email: string; chapterLabel: string | null };
+import {
+  EMPTY_PREFILL,
+  buildPrefill,
+  checkInTarget,
+  chipsFor,
+  designationFor,
+  eventToAnswers,
+  likeLastTime,
+  phoneLastKey,
+  readLast,
+  withRemembered,
+  writeLast,
+  type Prefill,
+  type YiEvent,
+} from "@/lib/health-card-national/prefill";
+
 type Dup = { name: string; filedAt: string };
 
 type Props = {
@@ -51,6 +69,9 @@ type Props = {
   isChair?: boolean;
   /** Demo only: one made-up card already "filed", so the duplicate warning can be seen. */
   demoFiled?: { chapter: string; date: string; vertical: string; name: string } | null;
+  /** Demo only: made-up earlier cards and Yi Connect events, so the faster-filing offers can be seen. */
+  demoCards?: Array<{ answers: Answers; date: string }>;
+  demoEvents?: YiEvent[];
 };
 
 const PROFILE = new Set<number>(PROFILE_QUESTIONS);
@@ -94,6 +115,94 @@ function Linkified({ text }: { text: string }) {
   );
 }
 
+/** National writes "( Action CMP)" at the end of many activity names: show it as a small tag. */
+function splitCmp(text: string): { title: string; tag: string | null; tone: "aw" | "ac" | "ad" | null } {
+  const m = text.match(/^(.*\S)\s*\(\s*((Awareness|Action|Advocacy)[^()]*CMP)\s*\)$/);
+  if (!m) return { title: text, tag: null, tone: null };
+  return { title: m[1], tag: m[2].replace(/\s+/g, " "), tone: m[3] === "Awareness" ? "aw" : m[3] === "Action" ? "ac" : "ad" };
+}
+
+function Choices({ choices, value, onPick, labelledBy, label, lastTime }: { choices: readonly string[]; value: string; onPick: (c: string) => void; labelledBy?: string; label?: string; lastTime?: string }) {
+  const texts = choices.map(choiceText);
+  const tiles = texts.every((t) => t.length <= 28);
+  return (
+    <div className={tiles ? "hc-choices hc-tiles" : "hc-choices"} role="radiogroup" aria-labelledby={labelledBy} aria-label={label}>
+      {choices.map((c, i) => {
+        const { title, tag, tone } = splitCmp(texts[i]);
+        return (
+          <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={texts[i]} className="hc-choice" onClick={() => onPick(c)}>
+            <span className="hc-choice-text" aria-hidden>
+              <span>{title}</span>
+              {tag && <span className={`hc-tag hc-tag-${tone}`}>{tag}</span>}
+              {lastTime === c && <span className="hc-tag hc-tag-last">Last time</span>}
+            </span>
+            <span className="hc-tick" aria-hidden>
+              <Check size={16} strokeWidth={3.5} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The long chapter list: type a few letters, tap the chapter. */
+function ChapterPicker({ id, value, chapters, invalid, onChange }: { id: string; value: string; chapters: ChapterOption[]; invalid: boolean; onChange: (v: string) => void }) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(!value);
+  if (!open && value) {
+    return (
+      <div className="hc-picked">
+        <span>{choiceText(value)}</span>
+        <button type="button" className="hc-link" onClick={() => setOpen(true)}>
+          Change
+        </button>
+      </div>
+    );
+  }
+  const needle = query.trim().toLowerCase();
+  const list = chapters.filter((c) => choiceText(c.label).toLowerCase().includes(needle));
+  return (
+    <div className="hc-picker">
+      <div className="hc-search">
+        <Search size={20} aria-hidden />
+        <input
+          id={id}
+          className="hc-field"
+          type="search"
+          value={query}
+          aria-invalid={invalid}
+          placeholder="Type your chapter's name"
+          autoComplete="off"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <div className="hc-options" role="listbox" aria-label="Chapters">
+        {list.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            role="option"
+            aria-selected={value === c.label}
+            className="hc-option"
+            onClick={() => {
+              onChange(c.label);
+              setQuery("");
+              setOpen(false);
+            }}
+          >
+            <span>{choiceText(c.label)}</span>
+            {value === c.label && <Check size={18} strokeWidth={3} aria-hidden />}
+          </button>
+        ))}
+        {list.length === 0 && <div className="hc-muted hc-option-none">No chapter with that name. Try fewer letters.</div>}
+      </div>
+    </div>
+  );
+}
+
+const dayBefore = (ymd: string) => new Date(Date.parse(`${ymd}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
 function Question({
   no,
   value,
@@ -102,6 +211,8 @@ function Question({
   today,
   chapters,
   readOnly,
+  chips,
+  lastTime,
 }: {
   no: number;
   value: string;
@@ -110,62 +221,90 @@ function Question({
   today: string;
   chapters: ChapterOption[];
   readOnly?: boolean;
+  /** Tap-to-fill suggestions from what the chapter has filed before, or from Yi Connect. */
+  chips?: Array<{ text: string; value: string; note?: string }>;
+  /** The vertical this phone filed last, marked on its tile. */
+  lastTime?: string;
 }) {
   const meta = SMART[no];
   const q = nationalQuestion(no);
   const id = `hc-q-${no}`;
-  const choices = no === 6 ? chapters.map((c) => c.label) : q.choices;
   const required = q.required && !meta.optional;
+  const buttons = meta.kind === "choice" && no !== 6;
+  const hint = meta.hint && !/^(optional\.?|leave blank if (there was )?none\.?)$/i.test(meta.hint.trim()) ? meta.hint : null;
   return (
     <div className="hc-q" id={`q-${no}`} data-q={no}>
-      <label className="hc-label" id={`${id}-l`} htmlFor={meta.kind === "choice" && !meta.longList ? undefined : id}>
+      <label className="hc-label" id={`${id}-l`} htmlFor={buttons ? undefined : id}>
         {meta.label}
-        {!required && <span className="hc-muted" style={{ fontWeight: 500 }}> (optional)</span>}
+        {!required && <span className="hc-optional"> optional</span>}
       </label>
-      {meta.hint && (
+      {hint && (
         <span className="hc-hint">
-          <Linkified text={meta.hint} />
+          <Linkified text={hint} />
         </span>
       )}
-      {meta.kind === "choice" && meta.longList ? (
-        <select id={id} className="hc-field" value={value} aria-invalid={!!error} onChange={(e) => onChange(e.target.value)} disabled={readOnly}>
-          <option value="">Choose…</option>
-          {choices.map((c) => (
-            <option key={c} value={c}>
-              {choiceText(c)}
-            </option>
-          ))}
-        </select>
+      {no === 6 ? (
+        <ChapterPicker id={id} value={value} chapters={chapters} invalid={!!error} onChange={onChange} />
       ) : meta.kind === "choice" ? (
-        <div className="hc-choices" role="radiogroup" aria-labelledby={`${id}-l`}>
-          {choices.map((c) => (
-            <button key={c} type="button" role="radio" aria-checked={value === c} className="hc-choice" onClick={() => onChange(c)}>
-              <span className="hc-dot" aria-hidden />
-              <span>{choiceText(c)}</span>
-            </button>
-          ))}
-        </div>
+        <Choices choices={q.choices} value={value} onPick={onChange} labelledBy={`${id}-l`} lastTime={lastTime} />
       ) : meta.kind === "long" ? (
-        <textarea id={id} className="hc-field" value={value} aria-invalid={!!error} onChange={(e) => onChange(e.target.value)} />
+        <>
+          <textarea id={id} className="hc-field" value={value} aria-invalid={!!error} onChange={(e) => onChange(e.target.value)} />
+          <span className="hc-count" aria-hidden>
+            {value.trim() ? `${value.trim().split(/\s+/).length} words` : "A few plain sentences are enough."}
+          </span>
+        </>
       ) : (
-        <input
-          id={id}
-          className="hc-field"
-          value={value}
-          aria-invalid={!!error}
-          readOnly={readOnly}
-          onChange={(e) => onChange(e.target.value)}
-          type={meta.kind === "date" ? "date" : meta.kind === "email" ? "email" : meta.kind === "url" ? "url" : "text"}
-          inputMode={meta.kind === "int" ? "numeric" : meta.kind === "decimal" ? "decimal" : undefined}
-          max={no === 5 ? today : undefined}
-          placeholder={meta.kind === "url" ? "https://" : undefined}
-          autoComplete={no === 1 ? "name" : no === 4 ? "email" : "off"}
-        />
+        <>
+          {no === 5 && (
+            <div className="hc-quick">
+              {[
+                { label: "Today", ymd: today },
+                { label: "Yesterday", ymd: dayBefore(today) },
+              ].map((d) => (
+                <button key={d.label} type="button" className="hc-quick-btn" aria-pressed={value === d.ymd} onClick={() => onChange(d.ymd)}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            id={id}
+            className={meta.kind === "int" || meta.kind === "decimal" ? "hc-field hc-num" : "hc-field"}
+            value={value}
+            aria-invalid={!!error}
+            readOnly={readOnly}
+            onChange={(e) => onChange(e.target.value)}
+            type={meta.kind === "date" ? "date" : meta.kind === "email" ? "email" : meta.kind === "url" ? "url" : "text"}
+            inputMode={meta.kind === "int" ? "numeric" : meta.kind === "decimal" ? "decimal" : undefined}
+            max={no === 5 ? today : undefined}
+            placeholder={meta.kind === "url" ? "https://" : meta.kind === "int" || meta.kind === "decimal" ? "0" : undefined}
+            autoComplete={no === 1 ? "name" : no === 4 ? "email" : "off"}
+          />
+        </>
+      )}
+      {chips && chips.some((c) => c.value !== value) && (
+        <div className="hc-chips">
+          <span className="hc-chips-label">{chips[0].note ?? "Used before"}</span>
+          {chips
+            .filter((c) => c.value !== value)
+            .map((c) => (
+              <button key={c.value} type="button" className="hc-chip-btn" onClick={() => onChange(c.value)}>
+                {c.text}
+              </button>
+            ))}
+        </div>
       )}
       {error && <div className="hc-err">{error}</div>}
     </div>
   );
 }
+
+const CHECK_TITLE: Record<CheckId, string> = {
+  big_number: "Help us count it right",
+  repeat: "Is this one already in?",
+  wrong_box: "A quick look at the numbers",
+};
 
 function WarningBox({
   w,
@@ -188,55 +327,80 @@ function WarningBox({
 }) {
   const digits = (v: string) => v.replace(/[^\d]/g, "").slice(0, 9);
   return (
-    <div className="hc-dup" id={`hc-warn-${w.id}`} data-testid={`warn-${w.id}`} style={flash && !acked ? { boxShadow: "0 0 0 4px rgba(217,154,0,.35)" } : undefined}>
-      <div>{w.text}</div>
+    <div className={flash && !acked ? "hc-note hc-flash" : "hc-note"} id={`hc-warn-${w.id}`} data-testid={`warn-${w.id}`}>
+      <div className="hc-note-head">
+        <span className="hc-note-icon" aria-hidden>
+          <MessageCircleQuestion size={20} />
+        </span>
+        <strong>{CHECK_TITLE[w.id]}</strong>
+      </div>
+      <p className="hc-note-text">{w.text}</p>
       {w.id === "big_number" && (
-        <div className="hc-q">
-          <span className="hc-label">How was it counted?</span>
+        <div className="hc-sub">
+          <span className="hc-sublabel">How was it counted?</span>
           <div className="hc-choices" role="radiogroup" aria-label="How was it counted?">
-            {COUNT_METHODS.map((m) => (
-              <button key={m.key} type="button" role="radio" aria-checked={extras.count_method === m.key} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, count_method: m.key }))}>
-                <span className="hc-dot" aria-hidden />
-                <span>{m.label}</span>
-              </button>
-            ))}
+            {COUNT_METHODS.map((m) => {
+              const [head, ...rest] = m.label.split(": ");
+              return (
+                <button key={m.key} type="button" role="radio" aria-checked={extras.count_method === m.key} aria-label={m.label} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, count_method: m.key }))}>
+                  <span className="hc-choice-text" aria-hidden>
+                    <span>{head}</span>
+                    {rest.length > 0 && <span className="hc-choice-more">{rest.join(": ")}</span>}
+                  </span>
+                  <span className="hc-tick" aria-hidden>
+                    <Check size={16} strokeWidth={3.5} />
+                  </span>
+                </button>
+              );
+            })}
           </div>
           {extras.count_method === "reach" && (
-            <div className="hc-q">
-              <label className="hc-label" htmlFor="hc-reach">Reach (views, listeners, readers, billboard)</label>
+            <div className="hc-sub">
+              <label className="hc-sublabel" htmlFor="hc-reach">Reach (views, listeners, readers, billboard)</label>
               <span className="hc-hint">Put the reach here. In the people box above, put only people who actually took part.</span>
-              <input id="hc-reach" className="hc-field" inputMode="numeric" value={extras.reach_count ?? ""} onChange={(e) => setExtras((x) => ({ ...x, reach_count: digits(e.target.value) }))} />
+              <input id="hc-reach" className="hc-field hc-num" inputMode="numeric" value={extras.reach_count ?? ""} onChange={(e) => setExtras((x) => ({ ...x, reach_count: digits(e.target.value) }))} />
             </div>
           )}
           {extras.count_method === "mou" && (
-            <div className="hc-q">
-              <label className="hc-label" htmlFor="hc-mou">Total strength of the partner institution (MoU)</label>
+            <div className="hc-sub">
+              <label className="hc-sublabel" htmlFor="hc-mou">Total strength of the partner institution (MoU)</label>
               <span className="hc-hint">Put the institution&apos;s strength here. In the people box above, put only people who actually took part.</span>
-              <input id="hc-mou" className="hc-field" inputMode="numeric" value={extras.mou_strength ?? ""} onChange={(e) => setExtras((x) => ({ ...x, mou_strength: digits(e.target.value) }))} />
+              <input id="hc-mou" className="hc-field hc-num" inputMode="numeric" value={extras.mou_strength ?? ""} onChange={(e) => setExtras((x) => ({ ...x, mou_strength: digits(e.target.value) }))} />
             </div>
           )}
         </div>
       )}
       {w.id === "repeat" && recurring && (
-        <div className="hc-q">
-          <span className="hc-label">New readers or the same readers?</span>
-          <div className="hc-choices" role="radiogroup" aria-label="New readers or the same readers?">
-            {(["new", "same"] as const).map((r) => (
-              <button key={r} type="button" role="radio" aria-checked={extras.readers === r} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, readers: r }))}>
-                <span className="hc-dot" aria-hidden />
-                <span>{r === "new" ? "New readers" : "The same readers as before"}</span>
-              </button>
-            ))}
+        <div className="hc-sub">
+          <span className="hc-sublabel">New readers or the same readers?</span>
+          <div className="hc-choices hc-tiles" role="radiogroup" aria-label="New readers or the same readers?">
+            {(["new", "same"] as const).map((r) => {
+              const text = r === "new" ? "New readers" : "The same readers as before";
+              return (
+                <button key={r} type="button" role="radio" aria-checked={extras.readers === r} aria-label={text} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, readers: r }))}>
+                  <span className="hc-choice-text" aria-hidden>
+                    <span>{text}</span>
+                  </span>
+                  <span className="hc-tick" aria-hidden>
+                    <Check size={16} strokeWidth={3.5} />
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
-      <div className="hc-q">
-        <label className="hc-label" htmlFor={`hc-note-${w.id}`}>Please explain (optional)</label>
-        <textarea id={`hc-note-${w.id}`} className="hc-field" style={{ minHeight: "4.5rem" }} value={extras.notes?.[w.id] ?? ""} onChange={(e) => setNote(w.id, e.target.value)} />
+      <div className="hc-sub">
+        <label className="hc-sublabel" htmlFor={`hc-note-${w.id}`}>
+          Add a line for the national team <span className="hc-optional">optional</span>
+        </label>
+        <textarea id={`hc-note-${w.id}`} className="hc-field hc-short" value={extras.notes?.[w.id] ?? ""} onChange={(e) => setNote(w.id, e.target.value)} />
       </div>
-      <div style={{ marginTop: ".6rem" }}>
+      <div className="hc-note-foot">
         {acked ? (
-          <span style={{ color: "#229434", fontWeight: 700 }}>Noted. You can file.</span>
+          <span className="hc-noted">
+            <Check size={18} strokeWidth={3} aria-hidden /> Noted. You can file.
+          </span>
         ) : (
           <button type="button" className="hc-btn hc-ghost hc-wide" onClick={onAck}>
             {w.id === "repeat" ? "Yes, different activity" : "OK, file it as it is"}
@@ -247,7 +411,60 @@ function WarningBox({
   );
 }
 
-export function SmartForm({ mode, chapters, profile, today, editId = null, initialAnswers = null, isChair = false, demoFiled = null }: Props) {
+type Panel = { key: string; qs: number[] };
+
+/** Screens of the form: a choice or a long answer gets its own screen; short boxes share one (up to 3). */
+function buildPanels(body: number[]): Panel[] {
+  const out: Panel[] = [];
+  let run: number[] = [];
+  const flush = () => {
+    if (run.length) out.push({ key: `p${run[0]}`, qs: run });
+    run = [];
+  };
+  for (const no of body) {
+    const kind = SMART[no].kind;
+    if (kind === "choice" || kind === "long") {
+      flush();
+      out.push({ key: `p${no}`, qs: [no] });
+      continue;
+    }
+    const isUrl = kind === "url";
+    if (run.length && (SMART[run[0]].kind === "url") !== isUrl) flush();
+    run.push(no);
+    if (run.length === 3) flush();
+  }
+  flush();
+  return out;
+}
+
+const PEOPLE = new Set<number>(PEOPLE_COUNT_QUESTIONS);
+const REVIEW_GROUPS: Array<{ title: string; has: (no: number) => boolean }> = [
+  { title: "The activity", has: (no) => !PEOPLE.has(no) && ![19, 21, 22, 46, 25, 78, 31, 32].includes(no) },
+  { title: "The numbers", has: (no) => PEOPLE.has(no) || [19, 21, 22, 46].includes(no) },
+  { title: "What happened", has: (no) => no === 25 || no === 78 },
+  { title: "Links", has: (no) => no === 31 || no === 32 },
+];
+
+const fmtDay = (ymd: string) => {
+  const t = Date.parse(`${ymd}T00:00:00Z`);
+  return Number.isNaN(t) ? ymd : new Date(t).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+};
+
+const fmtShort = (ymd: string) => {
+  const t = Date.parse(`${ymd}T00:00:00Z`);
+  return Number.isNaN(t) ? ymd : new Date(t).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+};
+
+function shownValue(no: number, v: string | undefined): string {
+  if (isBlank(v)) return "";
+  const kind = SMART[no].kind;
+  if (kind === "date") return fmtDay(v!);
+  if (kind === "choice") return choiceText(v!);
+  if (kind === "int" && /^\d+$/.test(v!.trim())) return Number(v!.trim()).toLocaleString("en-IN");
+  return v!.trim();
+}
+
+export function SmartForm({ mode, chapters, profile, today, editId = null, initialAnswers = null, isChair = false, demoFiled = null, demoCards, demoEvents }: Props) {
   const keys = storageKeys(mode);
   const [answers, setAnswers] = useState<Answers>(() => initialAnswers ?? startAnswers(profile, chapters, today));
   const [errors, setErrors] = useState<Record<number, string>>({});
@@ -269,6 +486,16 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   const [acked, setAcked] = useState<CheckId[]>([]);
   const [warnedOnce, setWarnedOnce] = useState(false);
   const flushing = useRef(false);
+  // screens (look only): which one is in view, the "Saved" mark, and where to scroll next
+  const [active, setActive] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const advance = useRef<number | null>(null);
+  const jump = useRef<"blank" | "review" | "open" | null>(editId ? "review" : null);
+  // faster filing: offers from earlier cards and Yi Connect (the filer taps to accept; see prefill.ts)
+  const [prefill, setPrefill] = useState<Prefill>(EMPTY_PREFILL);
+  const [phoneVertical, setPhoneVertical] = useState<string | undefined>(undefined);
+  const [copied, setCopied] = useState<null | { what: string; undo: Answers; at: string }>(null);
+  const [eventPick, setEventPick] = useState<YiEvent | null>(null);
 
   const visible = useMemo(() => visibleQuestions(answers), [answers]);
   const reachedEnd = visible[visible.length - 1] === 32;
@@ -286,6 +513,15 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
       if (draft && Object.keys(draft).some((k) => !PROFILE.has(Number(k)) && k !== "5" && !isBlank(draft[k]))) {
         setAnswers({ ...draft, 4: profile.email });
         setRestored(true);
+        setSaved(true);
+        jump.current = "blank";
+      } else {
+        // this phone remembers the filer's own details, so they are asked once
+        const last = readLast(localStorage, phoneLastKey(mode));
+        setPhoneVertical(last.vertical);
+        const mine = withRemembered(startAnswers(profile, chapters, today), last);
+        setAnswers(mine);
+        if (PROFILE_QUESTIONS.every((n) => !isBlank(mine[String(n)]))) setEditingMe(false);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -428,6 +664,7 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
       if (!editId) writeDraft(localStorage, keys.draft, next);
       return next;
     });
+    if (!editId) setSaved(true);
     setErrors((e) => {
       if (!e[no]) return e;
       const n = { ...e };
@@ -468,6 +705,7 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
     // Keep it on the phone FIRST, so nothing is lost if the signal or the browser drops mid-send.
     setQueue(enqueue(localStorage, keys.queue, { ...card, last_error: "offline" }));
     if (!editId) writeDraft(localStorage, keys.draft, null);
+    if (!editId) writeLast(localStorage, phoneLastKey(mode), answers);
     const r = await post(card, false);
     setBusy(false);
     if (r.kind === "filed") {
@@ -489,13 +727,17 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
 
   function fileAnother() {
     if (!editId) writeDraft(localStorage, keys.draft, null);
-    setAnswers(startAnswers(profile, chapters, today));
+    setAnswers(withRemembered(startAnswers(profile, chapters, today), readLast(localStorage, phoneLastKey(mode))));
     setErrors({});
     setExtras({});
     setAcked([]);
     setWarnedOnce(false);
     setDone(null);
     setRestored(false);
+    setSaved(false);
+    setCopied(null);
+    setEventPick(null);
+    setPhoneVertical(readLast(localStorage, phoneLastKey(mode)).vertical);
     setFormMessage(null);
     window.scrollTo({ top: 0 });
   }
@@ -507,29 +749,260 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
         ? "Our server did not take it just now. We will keep trying."
         : "No signal. It will send by itself when you are back online.";
 
+  // ── screens: one question (or a small group) in focus at a time. Every question on the
+  //    path stays in the page, so nothing typed is ever hidden or lost by moving about. ──
+  const panels = useMemo(() => buildPanels(visible.filter((no) => !PROFILE.has(no))), [visible]);
+  const meFirst = editingMe ? 1 : 0;
+  const reviewAt = reachedEnd ? meFirst + panels.length : -1;
+  const total = meFirst + panels.length + (reachedEnd ? 1 : 0);
+  const current = Math.min(active, total - 1);
+  const onReview = current === reviewAt;
+  const needsAnswer = (no: number) => nationalQuestion(no).required && !SMART[no]?.optional && isBlank(answers[String(no)]);
+
+  const goPanel = useCallback((i: number, smooth = true) => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelector(`[data-panel="${i}"]`)?.scrollIntoView({ behavior: smooth && !calm ? "smooth" : "auto", block: "start" });
+  }, []);
+  const goQuestion = (no: number) => {
+    const i = panels.findIndex((p) => p.qs.includes(no));
+    if (i >= 0) goPanel(meFirst + i);
+  };
+
+  // which screen is in view
+  useEffect(() => {
+    let raf = 0;
+    const calc = () => {
+      raf = 0;
+      const line = window.innerHeight * 0.45;
+      let idx = 0;
+      document.querySelectorAll<HTMLElement>("[data-panel]").forEach((el) => {
+        if (el.getBoundingClientRect().top <= line) idx = Number(el.dataset.panel);
+      });
+      setActive(idx);
+    };
+    const on = () => {
+      if (!raf) raf = requestAnimationFrame(calc);
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    window.addEventListener("resize", on);
+    calc();
+    return () => {
+      window.removeEventListener("scroll", on);
+      window.removeEventListener("resize", on);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [total, done]);
+
+  // after a tap on a choice, bring the next screen up; after reopening, go to where the person left off
+  useEffect(() => {
+    if (advance.current !== null) {
+      const i = panels.findIndex((p) => p.qs.includes(advance.current!));
+      advance.current = null;
+      if (i >= 0 && meFirst + i + 1 < total) goPanel(meFirst + i + 1);
+    } else if (jump.current === "review" && reviewAt >= 0) {
+      jump.current = null;
+      goPanel(reviewAt, false);
+    } else if (jump.current === "open") {
+      jump.current = null;
+      const i = panels.findIndex((p, at) => at > 0 && p.qs.some((n) => isBlank(answers[String(n)])));
+      goPanel(i >= 0 ? meFirst + i : total - 1);
+    } else if (jump.current === "blank" && restored) {
+      jump.current = null;
+      const i = panels.findIndex((p) => p.qs.some(needsAnswer));
+      const to = i >= 0 ? meFirst + i : total - 1;
+      if (to > 0) goPanel(to, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers, restored]);
+
+  // ── faster filing: look up what can be offered for this chapter and date (read-only) ──
+  const offerChapter = answers[6] ?? "";
+  const offerDate = answers[5] ?? "";
+  useEffect(() => {
+    if (editId || !offerChapter) return;
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      if (mode === "demo") {
+        const mine = (JSON.parse(localStorage.getItem(keys.filed) ?? "[]") as Array<{ answers: Answers; at: string }>)
+          .filter((f) => f.answers[6] === offerChapter)
+          .map((f) => ({ answers: f.answers, date: f.answers[5] ?? "" }));
+        if (!cancelled) setPrefill(buildPrefill([...mine, ...(offerChapter === "Erode" ? demoCards ?? [] : [])], offerChapter === "Erode" ? demoEvents ?? [] : []));
+        return;
+      }
+      if (!navigator.onLine || !/^\d{4}-\d{2}-\d{2}$/.test(offerDate)) return;
+      try {
+        const res = await fetch("/health-card/api/prefill", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chapter: offerChapter, date: offerDate }),
+        });
+        const body = await res.json();
+        if (!cancelled && body?.ok) setPrefill({ last: body.last ?? {}, memory: body.memory ?? EMPTY_PREFILL.memory, events: Array.isArray(body.events) ? body.events : [] });
+      } catch {
+        /* no offers: the form works the same without them */
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, editId, offerChapter, offerDate, done]);
+
+  function replaceAnswers(next: Answers) {
+    setAnswers(next);
+    if (!editId) {
+      writeDraft(localStorage, keys.draft, next);
+      setSaved(true);
+    }
+    setErrors({});
+  }
+  /** The screen a copy lands on: the first one after the date screen that still has a blank. */
+  const landingKey = (next: Answers) => {
+    const ps = buildPanels(visibleQuestions(next).filter((no) => !PROFILE.has(no)));
+    return (ps.find((p, at) => at > 0 && p.qs.some((n) => isBlank(next[String(n)]))) ?? ps[ps.length - 1]).key;
+  };
+  function fileLikeLast(vertical: string) {
+    const prev = prefill.last[vertical];
+    if (!prev) return;
+    const next = likeLastTime(prev.answers, { ...answers, 10: vertical });
+    setCopied({ what: `the ${choiceText(vertical)} card of ${fmtShort(prev.date)}`, undo: copied?.undo ?? answers, at: landingKey(next) });
+    jump.current = "open";
+    replaceAnswers(next);
+  }
+  function pickEvent(ev: YiEvent) {
+    const next = eventToAnswers(ev, answers, nationalQuestion(10).choices, today);
+    setCopied({ what: `"${ev.title}" in Yi Connect`, undo: answers, at: landingKey(next) });
+    setEventPick(ev);
+    jump.current = "open";
+    replaceAnswers(next);
+  }
+  function undoCopy() {
+    if (!copied) return;
+    replaceAnswers(copied.undo);
+    setCopied(null);
+    setEventPick(null);
+    goPanel(meFirst);
+  }
+  const chipsOf = (no: number): Array<{ text: string; value: string; note?: string }> | undefined => {
+    if (eventPick?.checkedIn && checkInTarget(answers) === no) {
+      const n = String(eventPick.checkedIn);
+      return [{ text: `${n} members`, value: n, note: "From check-in in Yi Connect" }];
+    }
+    const names = chipsFor(no, prefill.memory).slice(0, 4);
+    return names.length ? names.map((t) => ({ text: t, value: t })) : undefined;
+  };
+  // a note that arrives late (already filed) must not push the screen in view down the page
+  const dupCount = dups.length;
+  useEffect(() => {
+    if (dupCount && current > meFirst + panels.findIndex((p) => p.qs.includes(10))) goPanel(current, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dupCount]);
+
+  const likeOffers = Object.keys(prefill.last)
+    .sort((a, b) => (a === phoneVertical ? -1 : b === phoneVertical ? 1 : prefill.last[a].date < prefill.last[b].date ? 1 : -1))
+    .slice(0, 2);
+  const canStartFast = !editId && isBlank(answers[10]) && !copied && (likeOffers.length > 0 || prefill.events.length > 0);
+  const afterVertical = panels.findIndex((p) => p.qs.includes(10)) + 1;
+  const kindBlank = afterVertical > 0 && panels[afterVertical]?.qs.every((n) => isBlank(answers[String(n)]));
+
+  function pickBody(no: number, v: string) {
+    const alone = panels.find((p) => p.qs.includes(no))?.qs.length === 1;
+    if (alone && SMART[no].kind === "choice") advance.current = no;
+    setAnswer(no, v);
+    // a chief guest picked from the chapter's earlier cards brings their designation along
+    if (no === 47 && isBlank(answers[48])) {
+      const d = designationFor(v, prefill.memory);
+      if (d && chipsFor(47, prefill.memory).includes(v)) setAnswer(48, d);
+    }
+  }
+
+  function next() {
+    const onMe = editingMe && current === 0;
+    const qs: number[] = onMe ? [...PROFILE_QUESTIONS] : panels[current - meFirst]?.qs ?? [];
+    const errs = validateAnswers(answers, today);
+    const mine = qs.filter((n) => errs[n]);
+    if (mine.length) {
+      setErrors((e) => {
+        const n = { ...e };
+        for (const k of mine) n[k] = errs[k];
+        return n;
+      });
+      scrollTo(`#q-${mine[0]}`);
+      return;
+    }
+    goPanel(current + 1);
+  }
+
+  const openNotes: Array<{ key: string; title: string; sel: string }> = [
+    ...(dups.length && !dupAck ? [{ key: "dup", title: "This looks already filed", sel: "#hc-dup" }] : []),
+    ...unacked.map((w) => ({ key: w.id, title: CHECK_TITLE[w.id], sel: `#hc-warn-${w.id}` })),
+  ];
+
+  const title = editId ? "Correct a Health Card" : "Yi Health Card";
+
   return (
     <>
-      {mode === "demo" && <div className="hc-demo">DEMO · made-up data · nothing you type here is saved or sent</div>}
-      <header className="hc-top">
-        <h1>{editId ? "Correct a Health Card" : "Yi Chapter Health Card"}</h1>
-        <p>{editId ? "Your change replaces the card. It still counts from when it was first filed." : "One card per activity. It counts the moment you file it."}</p>
+      {mode === "demo" && <div className="hc-demo">Demo. Made-up data. Nothing you type here is saved or sent.</div>}
+      <header className="hc-head">
+        <div className="hc-head-row">
+          <h1 className="hc-brand">
+            <span className="hc-brand-mark" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+            {title}
+          </h1>
+          <div className="hc-state" aria-live="polite">
+            {queue.length > 0 ? (
+              <span className="hc-state-bad">{queue.length} not sent</span>
+            ) : !online ? (
+              <span className="hc-state-off">
+                <WifiOff size={16} aria-hidden /> No signal
+              </span>
+            ) : saved && !done ? (
+              <span className="hc-state-ok">
+                <Check size={16} strokeWidth={3} aria-hidden /> Saved on this phone
+              </span>
+            ) : null}
+          </div>
+        </div>
+        {!done && (
+          <div className="hc-progress">
+            <span className="hc-step-text">{reachedEnd ? `Step ${current + 1} of ${total}` : `Step ${current + 1}`}</span>
+            <span className="hc-steps" aria-hidden>
+              {Array.from({ length: total }, (_, i) => (
+                <i key={i} className={i === reviewAt ? "hc-seg hc-seg-end" : "hc-seg"} data-on={i <= current || undefined} />
+              ))}
+              {!reachedEnd && <i className="hc-seg hc-seg-more" />}
+            </span>
+          </div>
+        )}
+        {!done && dups.length > 0 && !dupAck && (
+          <button type="button" className="hc-strip" onClick={() => scrollTo("#hc-dup")}>
+            <span>This looks already filed for today</span>
+            <b>See</b>
+          </button>
+        )}
       </header>
-      <div className="hc-stripe" />
       <main className="hc-wrap">
         {queue.length > 0 && (
           <section className="hc-unsent" role="alert" data-testid="unsent">
-            <strong>
-              {queue.length === 1 ? "1 card is NOT SENT yet" : `${queue.length} cards are NOT SENT yet`}
-            </strong>
+            <div className="hc-unsent-head">
+              <WifiOff size={22} aria-hidden />
+              <strong>{queue.length === 1 ? "1 card is NOT SENT yet" : `${queue.length} cards are NOT SENT yet`}</strong>
+            </div>
             <div>It is saved on this phone. Don&apos;t clear this browser until it sends.</div>
             <ul>
               {queue.map((c) => (
                 <li key={c.client_id}>
-                  {choiceText(cardTitle(c.answers))} · {c.answers[5]} — {reasonText(c.last_error)}
+                  <b>{choiceText(cardTitle(c.answers))}</b>, {fmtDay(c.answers[5] ?? "")}
+                  <span>{reasonText(c.last_error)}</span>
                 </li>
               ))}
             </ul>
-            <button type="button" className="hc-btn hc-ghost" onClick={() => void flush()} disabled={!online}>
+            <button type="button" className="hc-btn hc-ghost hc-wide" onClick={() => void flush()} disabled={!online}>
               {online ? "Send now" : "Waiting for signal…"}
             </button>
           </section>
@@ -537,9 +1010,19 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
 
         {done ? (
           done.filed ? (
-            <section className="hc-ok" data-testid="filed">
-              <h2 style={{ margin: 0, color: "#229434" }}>{editId ? "Correction saved." : "Filed. It counts now."}</h2>
-              <p style={{ margin: ".4rem 0 1rem" }}>
+            <section className="hc-done" data-testid="filed">
+              <div className="hc-stamp" aria-hidden>
+                <span className="hc-burst">
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <i key={i} style={{ "--a": `${i * 30}deg` } as React.CSSProperties} />
+                  ))}
+                </span>
+                <span className="hc-stamp-ring">
+                  <Check size={44} strokeWidth={3} />
+                </span>
+              </div>
+              <h2 className="hc-done-title">{editId ? "Correction saved." : "Filed. It counts now."}</h2>
+              <p className="hc-done-text">
                 {mode === "demo" ? "In the demo nothing is saved. In the real form, this card is now in your chapter's count." : "Thank you. Your chapter's count has gone up by one."}
               </p>
               {editId ? (
@@ -553,11 +1036,12 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
               )}
             </section>
           ) : (
-            <section className="hc-unsent" data-testid="not-sent">
-              <h2 style={{ margin: 0, color: "#c0262d" }}>Not sent yet</h2>
-              <p style={{ margin: ".4rem 0 1rem" }}>
-                Your card is saved on this phone. {reasonText(done.reason)}
-              </p>
+            <section className="hc-done hc-done-wait" data-testid="not-sent">
+              <div className="hc-wait-icon" aria-hidden>
+                <WifiOff size={38} />
+              </div>
+              <h2 className="hc-done-title">Not sent yet</h2>
+              <p className="hc-done-text">Your card is saved on this phone. {reasonText(done.reason)}</p>
               <button type="button" className="hc-btn hc-ghost hc-wide" onClick={fileAnother}>
                 Start another card
               </button>
@@ -565,8 +1049,22 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
           )
         ) : (
           <>
+            {!editingMe && (
+              <section className="hc-me" id="hc-me">
+                <div className="hc-me-text">
+                  <span className="hc-me-by">{editId ? "Filed by" : "Filing as"}</span>
+                  <span className="hc-me-who">{answers[1]}</span>
+                  <span className="hc-me-what">
+                    {answers[2]}, {choiceText(answers[6] ?? "")}
+                  </span>
+                </div>
+                <button type="button" className="hc-link" onClick={() => setEditingMe(true)}>
+                  Change
+                </button>
+              </section>
+            )}
             {restored && (
-              <p className="hc-muted" style={{ marginTop: ".8rem" }}>
+              <p className="hc-kept">
                 We kept your half-filled card from last time.{" "}
                 <button type="button" className="hc-link" onClick={fileAnother}>
                   Start fresh
@@ -574,71 +1072,113 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
               </p>
             )}
 
-            <section className="hc-card hc-me" id="hc-me">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".5rem" }}>
-                <strong style={{ color: "#000066" }}>{editId ? "Filed by" : "You"}</strong>
-                {!editingMe && (
-                  <button type="button" className="hc-link" onClick={() => setEditingMe(true)}>
-                    Change
+            {editingMe && (
+              <section className="hc-panel" id="hc-me" data-panel={0}>
+                <h2 className="hc-title">{editId ? "Who filed this card?" : "First, who is filing?"}</h2>
+                <p className="hc-lead">We remember this on your login, so you only do it once.</p>
+                {PROFILE_QUESTIONS.map((no) => (
+                  <Question
+                    key={no}
+                    no={no}
+                    value={answers[String(no)] ?? ""}
+                    error={errors[no]}
+                    onChange={(v) => setAnswer(no, v)}
+                    today={today}
+                    chapters={chapters}
+                    readOnly={no === 4}
+                  />
+                ))}
+                {PROFILE_QUESTIONS.every((n) => !isBlank(answers[String(n)])) && (
+                  <button type="button" className="hc-btn hc-ghost hc-wide hc-me-done" onClick={() => setEditingMe(false)}>
+                    Done
                   </button>
                 )}
-              </div>
-              {editingMe ? (
-                <>
-                  {PROFILE_QUESTIONS.map((no) => (
-                    <Question
-                      key={no}
-                      no={no}
-                      value={answers[String(no)] ?? ""}
-                      error={errors[no]}
-                      onChange={(v) => setAnswer(no, v)}
-                      today={today}
-                      chapters={chapters}
-                      readOnly={no === 4}
-                    />
-                  ))}
-                  {PROFILE_QUESTIONS.every((n) => !isBlank(answers[String(n)])) && (
-                    <button type="button" className="hc-btn hc-ghost hc-wide" style={{ marginTop: "1rem" }} onClick={() => setEditingMe(false)}>
-                      Done
-                    </button>
-                  )}
-                </>
-              ) : (
-                <dl>
-                  <dt>Name</dt>
-                  <dd>{answers[1]}</dd>
-                  <dt>Role</dt>
-                  <dd>{answers[2]}</dd>
-                  <dt>Email</dt>
-                  <dd>{answers[4]}</dd>
-                  <dt>Chapter</dt>
-                  <dd>{choiceText(answers[6] ?? "")}</dd>
-                  <dt>Region</dt>
-                  <dd>{choiceText(answers[7] ?? "")}</dd>
-                </dl>
-              )}
-            </section>
+              </section>
+            )}
 
-            <section className="hc-card">
-              {visible
-                .filter((no) => !PROFILE.has(no))
-                .map((no) => (
+            {panels.map((p, i) => (
+              <section key={p.key} className="hc-panel" data-panel={meFirst + i} data-n={p.qs.length} data-kind={SMART[p.qs[0]].kind}>
+                {i === 0 && canStartFast && (
+                  <div className="hc-fast" data-testid="start-fast">
+                    <strong>Start faster</strong>
+                    <p>One tap fills what rarely changes. You still give the numbers and say what happened.</p>
+                    {prefill.events.slice(0, 1).map((ev) => (
+                      <button key={ev.id} type="button" className="hc-fast-btn" onClick={() => pickEvent(ev)}>
+                        <CalendarCheck size={20} aria-hidden />
+                        <span>
+                          <b>{ev.title}</b>
+                          <small>
+                            In Yi Connect, {fmtShort(ev.date)}
+                            {ev.checkedIn ? `, ${ev.checkedIn} checked in` : ""}
+                          </small>
+                        </span>
+                      </button>
+                    ))}
+                    {likeOffers.map((v) => {
+                      const prev = prefill.last[v];
+                      const kind = choiceText(cardTitle(prev.answers)).split(" · ")[1];
+                      return (
+                        <button key={v} type="button" className="hc-fast-btn" onClick={() => fileLikeLast(v)}>
+                          <Copy size={20} aria-hidden />
+                          <span>
+                            <b>{choiceText(v)}, like last time</b>
+                            <small>
+                              {[`As on ${fmtShort(prev.date)}`, kind ? splitCmp(kind).title : ""].filter(Boolean).join(": ")}
+                            </small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {i === afterVertical && i > 0 && !editId && kindBlank && prefill.last[answers[10] ?? ""] && (
+                  <div className="hc-fast" data-testid="like-last">
+                    <strong>Same as the last {choiceText(answers[10] ?? "")} card?</strong>
+                    <p>Copies the activity type, who took part and the partner from {fmtShort(prefill.last[answers[10]!].date)}. The date, the numbers and what happened stay blank.</p>
+                    <button type="button" className="hc-btn hc-ghost hc-wide" onClick={() => fileLikeLast(answers[10]!)}>
+                      <Copy size={18} aria-hidden /> File like last time
+                    </button>
+                  </div>
+                )}
+                {copied?.at === p.key && (
+                  <div className="hc-copied" data-testid="copied">
+                    <span>
+                      <Check size={18} strokeWidth={3} aria-hidden /> Copied from {copied.what}. Check each line and change anything.
+                    </span>
+                    <button type="button" className="hc-link" onClick={undoCopy}>
+                      <RotateCcw size={15} aria-hidden /> Undo
+                    </button>
+                  </div>
+                )}
+                {p.qs.map((no) => (
                   <div key={no}>
                     <Question
                       no={no}
                       value={answers[String(no)] ?? ""}
                       error={errors[no]}
-                      onChange={(v) => setAnswer(no, v)}
+                      onChange={(v) => pickBody(no, v)}
                       today={today}
                       chapters={chapters}
+                      chips={chipsOf(no)}
+                      lastTime={no === 10 ? phoneVertical : undefined}
                     />
                     {no === 10 && dups.length > 0 && (
-                      <div className="hc-dup" id="hc-dup" data-testid="duplicate" style={dupFlash && !dupAck ? { boxShadow: "0 0 0 4px rgba(217,154,0,.35)" } : undefined}>
-                        <strong>This looks already filed</strong> by {dups[0].name} ({fmtWhen(dups[0].filedAt)})
-                        {dups.length > 1 ? ` and ${dups.length - 1} more` : ""}: same chapter, same date, same vertical.
-                        <div style={{ marginTop: ".6rem" }}>
+                      <div className={dupFlash && !dupAck ? "hc-note hc-flash" : "hc-note"} id="hc-dup" data-testid="duplicate">
+                        <div className="hc-note-head">
+                          <span className="hc-note-icon" aria-hidden>
+                            <Copy size={18} />
+                          </span>
+                          <strong>This looks already filed</strong>
+                        </div>
+                        <p className="hc-note-text">
+                          {dups[0].name} filed one on {fmtWhen(dups[0].filedAt)}
+                          {dups.length > 1 ? `, and ${dups.length - 1} more` : ""}: same chapter, same date, same vertical.
+                        </p>
+                        <div className="hc-note-foot">
                           {dupAck ? (
-                            <span style={{ color: "#229434", fontWeight: 700 }}>OK, you will still file this one.</span>
+                            <span className="hc-noted">
+                              <Check size={18} strokeWidth={3} aria-hidden /> OK, you will still file this one.
+                            </span>
                           ) : (
                             <button type="button" className="hc-btn hc-ghost hc-wide" onClick={() => setDupAck(true)}>
                               It&apos;s a different activity. Still file
@@ -664,35 +1204,112 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
                       ))}
                   </div>
                 ))}
-            </section>
+              </section>
+            ))}
 
-            {formMessage && (
-              <p className="hc-err" role="alert" style={{ marginTop: "1rem" }}>
-                {formMessage}
+            {reachedEnd && (
+              <section className="hc-panel hc-review" data-panel={reviewAt}>
+                <h2 className="hc-title">{editId ? "Check and save" : "Check and file"}</h2>
+                <p className="hc-lead">A last look. Tap any line to change it.</p>
+
+                {openNotes.length > 0 && (
+                  <div className="hc-note hc-note-list">
+                    <strong>{openNotes.length === 1 ? "One note to look at first" : `${openNotes.length} notes to look at first`}</strong>
+                    {openNotes.map((n) => (
+                      <button key={n.key} type="button" className="hc-note-jump" onClick={() => scrollTo(n.sel)}>
+                        <span>{n.title}</span>
+                        <ChevronRight size={18} aria-hidden />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="hc-group">
+                  <h3>{editId ? "Filed by" : "You"}</h3>
+                  {PROFILE_QUESTIONS.map((no) => (
+                    <button
+                      key={no}
+                      type="button"
+                      className="hc-row"
+                      onClick={() => {
+                        setEditingMe(true);
+                        window.setTimeout(() => scrollTo("#hc-me"), 50);
+                      }}
+                    >
+                      <span className="hc-row-label">{SMART[no].label.replace(/^Your /, "").replace(/^./, (c) => c.toUpperCase())}</span>
+                      <span className="hc-row-value">{shownValue(no, answers[String(no)]) || "Needs an answer"}</span>
+                      {no !== 4 && <span className="hc-row-edit">Edit</span>}
+                    </button>
+                  ))}
+                </div>
+
+                {REVIEW_GROUPS.map((g) => {
+                  const qs = panels.flatMap((p) => p.qs).filter(g.has);
+                  if (!qs.length) return null;
+                  return (
+                    <div className="hc-group" key={g.title}>
+                      <h3>{g.title}</h3>
+                      {qs.map((no) => {
+                        const v = shownValue(no, answers[String(no)]);
+                        return (
+                          <button key={no} type="button" className="hc-row" data-missing={needsAnswer(no) || undefined} onClick={() => goQuestion(no)}>
+                            <span className="hc-row-label">{SMART[no].label}</span>
+                            <span className={v ? "hc-row-value" : "hc-row-value hc-row-blank"}>{v || (needsAnswer(no) ? "Needs an answer" : "Left blank")}</span>
+                            <span className="hc-row-edit">{needsAnswer(no) ? "Answer" : "Edit"}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+
+                {formMessage && (
+                  <p className="hc-err hc-form-msg" role="alert">
+                    {formMessage}
+                  </p>
+                )}
+                <button type="button" className="hc-btn hc-primary hc-wide hc-file" onClick={() => void submit()} disabled={busy} data-testid="file">
+                  {busy ? (
+                    <>
+                      <span className="hc-spin" aria-hidden /> Sending…
+                    </>
+                  ) : editId ? (
+                    "Save correction"
+                  ) : left === 0 ? (
+                    "File this card"
+                  ) : (
+                    `File this card (${left} to go)`
+                  )}
+                </button>
+                {!online && <p className="hc-offline-note">No signal: the card will be kept on this phone and sent later.</p>}
+                <p className="hc-fineprint">{editId ? "Your change replaces the card. It still counts from when it was first filed." : "One card per activity. It counts the moment you file it."}</p>
+              </section>
+            )}
+
+            {mode === "live" && !editId && (
+              <p className="hc-muted hc-signed">
+                Signed in as {profile.email}.{isChair && " "}
+                {isChair && (
+                  <a className="hc-link" href="/health-card/chapter">
+                    Your chapter&apos;s cards
+                  </a>
+                )}
               </p>
             )}
 
-            <p className="hc-muted" style={{ marginTop: "1rem" }}>
-              {mode === "live" && !editId && (
-                <>
-                  Signed in as {profile.email}.{isChair && " "}
-                  {isChair && (
-                    <a className="hc-link" href="/health-card/chapter">
-                      Your chapter&apos;s cards
-                    </a>
-                  )}
-                </>
-              )}
-            </p>
-
-            <div className="hc-bar">
-              <div>
-                <button type="button" className="hc-btn hc-primary hc-wide" onClick={() => void submit()} disabled={busy} data-testid="file">
-                  {busy ? "Sending…" : editId ? "Save correction" : reachedEnd && left === 0 ? "File this card" : `File this card (${left || 1} to go)`}
-                </button>
-                {!online && <div className="hc-err" style={{ textAlign: "center" }}>No signal: the card will be kept on this phone and sent later.</div>}
+            {!onReview && (
+              <div className="hc-bar">
+                <div>
+                  <button type="button" className="hc-btn hc-ghost hc-back" onClick={() => goPanel(current - 1)} disabled={current === 0}>
+                    <ChevronLeft size={20} aria-hidden /> Back
+                  </button>
+                  <button type="button" className="hc-btn hc-primary hc-next" onClick={next}>
+                    {reachedEnd && current === reviewAt - 1 ? "Check and file" : "Next"}
+                    <ChevronRight size={20} aria-hidden />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </main>

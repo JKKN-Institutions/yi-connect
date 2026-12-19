@@ -60,69 +60,99 @@ export function HealthCardSignIn() {
 
   return (
     <>
-    {unsent > 0 && (
-      <section className="hc-unsent" role="alert" data-testid="unsent">
-        <strong>{unsent === 1 ? "1 card is NOT SENT yet" : `${unsent} cards are NOT SENT yet`}</strong>
-        <div>It is saved on this phone. Sign in below and it will send.</div>
+      {unsent > 0 && (
+        <section className="hc-unsent" role="alert" data-testid="unsent">
+          <div className="hc-unsent-head">
+            <strong>{unsent === 1 ? "1 card is NOT SENT yet" : `${unsent} cards are NOT SENT yet`}</strong>
+          </div>
+          <div>It is saved on this phone. Sign in below and it will send.</div>
+        </section>
+      )}
+      <section className="hc-signin">
+        <div className="hc-two" aria-hidden>
+          <i data-on />
+          <i data-on={sentTo ? true : undefined} />
+        </div>
+        {!sentTo ? (
+          <form onSubmit={send}>
+            <h2 className="hc-title">Sign in to file a card</h2>
+            <p className="hc-lead">No password. We email you a code. Any Yi member of any chapter can file.</p>
+            <div className="hc-q">
+              <label className="hc-label" htmlFor="hc-email">
+                Your email
+              </label>
+              <input
+                id="hc-email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                placeholder="you@example.com"
+                className="hc-field"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="hc-btn hc-primary hc-wide" disabled={busy}>
+              {busy ? (
+                <>
+                  <span className="hc-spin" aria-hidden /> Sending…
+                </>
+              ) : (
+                "Email me a code"
+              )}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={verify}>
+            <h2 className="hc-title">Type the code we emailed you</h2>
+            <p className="hc-lead">
+              Sent to <b>{sentTo}</b>. It can take a minute. Check spam too.
+            </p>
+            <div className="hc-q">
+              <label className="hc-label" htmlFor="hc-code">
+                Code from the email
+              </label>
+              <input
+                id="hc-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className="hc-field hc-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <button type="submit" className="hc-btn hc-primary hc-wide" disabled={busy}>
+              {busy ? (
+                <>
+                  <span className="hc-spin" aria-hidden /> Checking…
+                </>
+              ) : (
+                "Sign in"
+              )}
+            </button>
+            <button
+              type="button"
+              className="hc-link hc-textbtn"
+              onClick={() => {
+                setSentTo(null);
+                setCode("");
+                setMsg(null);
+              }}
+            >
+              Use a different email
+            </button>
+          </form>
+        )}
+        {msg && !(msg.ok && sentTo) && (
+          <p role="status" className={msg.ok ? "hc-msg hc-msg-ok" : "hc-msg hc-msg-bad"}>
+            {msg.text}
+          </p>
+        )}
       </section>
-    )}
-    <section className="hc-card">
-      <h2 style={{ margin: 0, color: "#000066", fontSize: "1.2rem" }}>Sign in to file</h2>
-      <p className="hc-muted" style={{ margin: ".3rem 0 0" }}>
-        No password. We email you a code. Any Yi member of any chapter can file.
-      </p>
-      {!sentTo ? (
-        <form onSubmit={send}>
-          <div className="hc-q">
-            <label className="hc-label" htmlFor="hc-email">
-              Your email
-            </label>
-            <input id="hc-email" type="email" inputMode="email" autoComplete="email" className="hc-field" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </div>
-          <button type="submit" className="hc-btn hc-primary hc-wide" style={{ marginTop: "1rem" }} disabled={busy}>
-            {busy ? "Sending…" : "Email me a code"}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={verify}>
-          <div className="hc-q">
-            <label className="hc-label" htmlFor="hc-code">
-              Code from the email
-            </label>
-            <input
-              id="hc-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              className="hc-field"
-              style={{ letterSpacing: ".3em", fontSize: "1.3rem" }}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" className="hc-btn hc-primary hc-wide" style={{ marginTop: "1rem" }} disabled={busy}>
-            {busy ? "Checking…" : "Sign in"}
-          </button>
-          <button
-            type="button"
-            className="hc-link"
-            style={{ marginTop: ".9rem" }}
-            onClick={() => {
-              setSentTo(null);
-              setCode("");
-              setMsg(null);
-            }}
-          >
-            Use a different email
-          </button>
-        </form>
-      )}
-      {msg && (
-        <p role="status" style={{ marginTop: ".9rem", fontWeight: 600, color: msg.ok ? "#229434" : "#c0262d" }}>
-          {msg.text}
-        </p>
-      )}
-    </section>
     </>
   );
 }

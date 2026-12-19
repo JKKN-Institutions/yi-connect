@@ -89,11 +89,16 @@ export async function ruralTeamUserIds(opts: { chapterName?: string; national?: 
 }
 
 /** Send one alert to every active device of these logins. Never throws. */
-export async function sendRuralAlert(userIds: string[], alert: RuralAlert): Promise<{ sent: number; failed: number; skipped?: "not-configured" | "no-one" }> {
+// A failed device lookup comes back as `error`, never as a quiet "0 sent".
+export async function sendRuralAlert(userIds: string[], alert: RuralAlert): Promise<{ sent: number; failed: number; skipped?: "not-configured" | "no-one"; error?: "device-list-unreadable" }> {
   if (!userIds.length) return { sent: 0, failed: 0, skipped: "no-one" };
   if (!configured()) return { sent: 0, failed: 0, skipped: "not-configured" };
   const db = riDb();
-  const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth").in("user_id", userIds).eq("is_active", true);
+  const { data: subs, error } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth").in("user_id", userIds).eq("is_active", true);
+  if (error) {
+    console.error(JSON.stringify({ tag: "ri_push", verdict: "device_list_unreadable", alert: alert.tag, message: error.message }));
+    return { sent: 0, failed: 0, error: "device-list-unreadable" };
+  }
   const payload = JSON.stringify({ ...alert, icon: "/icons/icon-192x192.png" });
   let sent = 0, failed = 0;
   await Promise.all((subs ?? []).map(async (s) => {

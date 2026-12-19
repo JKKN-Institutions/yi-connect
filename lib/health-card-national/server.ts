@@ -5,7 +5,7 @@ import { createClient as createSb, type SupabaseClient } from "@supabase/supabas
 import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 import { buildChapterOptions, nationalLabelForYiName, type ChapterOption, type YiChapter } from "./chapters";
-import { CHAIR_ROLES, chairChapters, filerChapters, pickPersonByEmail, type HcIdentity } from "./access";
+import { CHAIR_ROLES, chairChapters, filerChapters, pickPersonByEmail, rolesFromYiConnect, type HcIdentity, type HcRole } from "./access";
 import { fromNationalAnswers, nationalQuestion } from "./smart-form";
 import { description, normDescription, repeatHits, specificLinks, type RepeatHit } from "./checks";
 
@@ -51,13 +51,29 @@ const ROLE_FROM_DIRECTORY: Record<string, string> = {
 };
 
 /**
- * This login's yi_directory person (the mother source) and its roles, with each role's
- * is_active made EFFECTIVE (stored flag AND inside valid_from / valid_until).
- * Found by login first, then by the login's verified email (a role-holder whose row is not
- * linked to a login yet). Read-only. Fails closed: no person, an inactive person, an
- * ambiguous email or a failed read = null.
+ * Source b of "known" (access.ts): this login's Yi Connect membership and its chapter
+ * roles (yi_connect.members + user_roles; members.id is the login's id). Read-only;
+ * a failed read = no roles.
  */
-export const loadHcIdentity = cache(async (userId: string, email: string): Promise<HcIdentity> => {
+async function yiConnectRoles(userId: string): Promise<{ name: string; roles: HcRole[] }> {
+  try {
+    const db = hcDb();
+    const [{ data: member }, { data: ur }, { data: profile }] = await Promise.all([
+      db.from("members").select("membership_status, chapter_id").eq("id", userId).maybeSingle(),
+      db.from("user_roles").select("role:roles!inner(name)").eq("user_id", userId),
+      db.from("profiles").select("full_name").eq("id", userId).maybeSingle(),
+    ]);
+    if (!member?.chapter_id) return { name: profile?.full_name ?? "", roles: [] };
+    const { data: ch } = await db.schema("yi").from("chapters").select("name").eq("id", member.chapter_id).maybeSingle();
+    const names = ((ur ?? []) as Array<{ role: { name: string } | Array<{ name: string }> | null }>).flatMap((r) => (Array.isArray(r.role) ? r.role : r.role ? [r.role] : []).map((x) => x.name));
+    return { name: profile?.full_name ?? "", roles: rolesFromYiConnect({ membership_status: member.membership_status, chapterName: ch?.name ?? null }, names) };
+  } catch {
+    return { name: "", roles: [] };
+  }
+}
+
+/** Source a of "known": the yi_directory person and roles (effective is_active), or null. */
+async function directoryIdentity(userId: string, email: string): Promise<HcIdentity> {
   try {
     const dir = hcDb().schema("yi_directory");
     let { data: person } = await dir.from("people").select("id, full_name, is_active, user_id").eq("user_id", userId).maybeSingle();
@@ -85,6 +101,24 @@ export const loadHcIdentity = cache(async (userId: string, email: string): Promi
   } catch {
     return null;
   }
+}
+
+/**
+ * Who this login is to Yi Connect: the yi_directory person (the mother source), found by
+ * login first and then by the login's verified email (a role-holder whose row is not
+ * linked to a login yet), plus the chapter roles Yi Connect's own records give this
+ * login. Each role's is_active is EFFECTIVE (stored flag AND inside its date window).
+ * Read-only. Fails closed: nothing found, an inactive person, an ambiguous email or a
+ * failed read gives no roles.
+ */
+export const loadHcIdentity = cache(async (userId: string, email: string): Promise<HcIdentity> => {
+  const [dirId, yc] = await Promise.all([directoryIdentity(userId, email), yiConnectRoles(userId)]);
+  if (!dirId && yc.roles.length === 0) return null;
+  return {
+    personId: dirId?.personId ?? "",
+    name: dirId?.name || yc.name,
+    roles: [...(dirId?.roles ?? []), ...yc.roles],
+  };
 });
 
 export type HcAccess = {

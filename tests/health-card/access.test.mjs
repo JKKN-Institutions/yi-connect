@@ -126,3 +126,31 @@ test('a Howrah or Srinagar role-holder is known and may file', () => {
   assert.deepEqual(A.filerChapters(person(role('chapter_chair', 'Howrah')), LABELS), ['Howrah'])
   assert.deepEqual(A.chairChapters(person(role('chapter_co_chair', 'Srinagar')), LABELS), ['Srinagar'])
 })
+
+// ── "known" leaves out people outside Yi, and reads Yi Connect's own chapter roles ──
+test("a college's Yuva coordinator or a Yuva mentor is not a filer", () => {
+  assert.deepEqual(A.filerChapters(person({ app: 'yuva', role: 'institution_coordinator', yi_chapter: 'Erode', is_active: true }), LABELS), [])
+  assert.deepEqual(A.filerChapters(person({ app: 'yuva', role: 'mentor', yi_chapter: 'Erode', is_active: true }), LABELS), [])
+  assert.deepEqual(A.filerChapters(person({ app: 'yuva', role: 'chapter_admin', yi_chapter: 'Erode', is_active: true }), LABELS), ['Erode'])
+})
+
+test("Yi Connect's Chair, Co-Chair, EC Member and Executive Member make a filer; a plain Member does not", () => {
+  const m = { membership_status: 'active', chapterName: 'Erode' }
+  for (const r of ['Chair', 'Co-Chair', 'EC Member', 'Executive Member']) {
+    assert.deepEqual(A.filerChapters(person(...A.rolesFromYiConnect(m, [r])), LABELS), ['Erode'], r)
+  }
+  assert.deepEqual(A.rolesFromYiConnect(m, ['Member']), [])
+  assert.deepEqual(A.rolesFromYiConnect(m, ['Super Admin']), [])
+})
+
+test('Yi Connect roles need an active membership with a chapter', () => {
+  assert.deepEqual(A.rolesFromYiConnect(null, ['Chair']), [])
+  assert.deepEqual(A.rolesFromYiConnect({ membership_status: 'alumni', chapterName: 'Erode' }, ['Chair']), [])
+  assert.deepEqual(A.rolesFromYiConnect({ membership_status: 'active', chapterName: null }, ['Chair']), [])
+})
+
+test("Yi Connect's Chair and Co-Chair may correct / remove; EC Member may not", () => {
+  const m = { membership_status: 'active', chapterName: 'Erode' }
+  assert.deepEqual(A.chairChapters(person(...A.rolesFromYiConnect(m, ['Co-Chair'])), LABELS), ['Erode'])
+  assert.deepEqual(A.chairChapters(person(...A.rolesFromYiConnect(m, ['EC Member'])), LABELS), [])
+})

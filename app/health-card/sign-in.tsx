@@ -10,11 +10,17 @@ import { NOT_KNOWN_MESSAGE } from "@/lib/health-card-national/access";
  * Yi Recognitions uses (signInWithOtp + verifyOtp); the same email also carries a
  * link, which lands on /auth/callback and comes back here.
  * Only people Yi Connect already knows may file (Director, 19 Dec 2026): the email is
- * checked first (/health-card/api/who, read-only). An unknown email gets the "ask your
- * Chapter Chair" message, and no code and no login are made for it. A known role-holder
- * who has never signed in before gets their login made on this first code. The server
- * checks again after sign-in (page.tsx and every /health-card/api route).
+ * checked first (/health-card/api/who, read-only). A known role-holder who has never
+ * signed in before gets their login made on this first code. Any other email is sent a
+ * code only if it already has a login (shouldCreateUser false); with no login it gets
+ * the "ask your Chapter Chair" message and no login is made. The server checks again
+ * after sign-in (page.tsx and every /health-card/api route).
  */
+/** Supabase's answer when shouldCreateUser is false and the email has no login (auth-js ErrorCode "otp_disabled"). */
+function isNoSuchLogin(error: { code?: string; message?: string }) {
+  return error.code === "otp_disabled" || error.code === "signup_disabled" || /signups? not allowed/i.test(error.message ?? "");
+}
+
 export function HealthCardSignIn() {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -47,18 +53,23 @@ export function HealthCardSignIn() {
       setMsg({ ok: false, text: "No signal. Please try again." });
       return;
     }
-    if (who.body.known !== true) {
+    if (who.status !== 200) {
       setBusy(false);
-      setMsg({ ok: false, text: who.status === 200 ? NOT_KNOWN_MESSAGE : who.body.error ?? "We couldn't check just now. Please try again in a minute." });
+      setMsg({ ok: false, text: who.body.error ?? "We couldn't check just now. Please try again in a minute." });
       return;
     }
+    // Known: the code may make a first login for them. Not found by this email: we still
+    // try WITHOUT making a login, because someone may already sign in to Yi Connect under
+    // another email than the one in the directory; the server then decides after sign-in.
+    // An email with no login at all is refused here, and no login is made for it.
+    const known = who.body.known === true;
     const { error } = await createBrowserSupabaseClient().auth.signInWithOtp({
       email: to,
-      options: { shouldCreateUser: true, emailRedirectTo: `${window.location.origin}/auth/callback?next=/health-card` },
+      options: { shouldCreateUser: known, emailRedirectTo: `${window.location.origin}/auth/callback?next=/health-card` },
     });
     setBusy(false);
     if (error) {
-      setMsg({ ok: false, text: "We couldn't send the email. Check the address, wait a minute and try again." });
+      setMsg({ ok: false, text: !known && isNoSuchLogin(error) ? NOT_KNOWN_MESSAGE : "We couldn't send the email. Check the address, wait a minute and try again." });
       return;
     }
     setSentTo(to);

@@ -5,11 +5,12 @@ import { nationalQuestion } from "@/lib/health-card-national/smart-form";
 import { withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 
 /**
- * READ-ONLY. Before a sign-in code is emailed: is this email someone Yi Connect knows
- * (an active yi_directory person with an active chapter role)? Only "known: yes / no"
- * comes back, never a name or a chapter. Unknown emails get no code and no login.
- * The real gate is on the server after sign-in (getHcAccess); this only spares an
- * unknown person a useless email. POST so the address never sits in a URL.
+ * READ-ONLY. Before a sign-in code is emailed: is this email a yi_directory person with
+ * an active chapter role (access.ts filerChapters)? Only "known: yes / no" comes back,
+ * never a name or a chapter. Known: the sign-in may make a first login. Not known: the
+ * sign-in only reaches an email that already has a login (shouldCreateUser false), so no
+ * login is ever made for an unknown email. The real gate is on the server after sign-in
+ * (getHcAccess). POST so the address never sits in a URL.
  */
 export const dynamic = "force-dynamic";
 

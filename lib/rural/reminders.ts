@@ -14,7 +14,7 @@ export type ReminderKind = "help-gap" | "income";
 
 export type ChapterReminder = {
   chapter_id: string; chapter: string; count: number; recipients: number; alert: RuralAlert;
-  result?: { sent: number; failed: number; skipped?: string };
+  result?: { sent: number; failed: number; skipped?: string; error?: string };
 };
 
 const shiftDays = (ymd: string, days: number) => {
@@ -116,7 +116,7 @@ export async function runRiReminder(kind: ReminderKind, opts: { dryRun?: boolean
 
 export type QuietAlert = {
   chapters: string[]; recipients: number; alert: RuralAlert | null;
-  result: { sent: number; failed: number; skipped?: string };
+  result: { sent: number; failed: number; skipped?: string; error?: string };
 };
 
 const QUIET_NAMES_SHOWN = 3;

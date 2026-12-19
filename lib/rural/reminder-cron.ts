@@ -35,7 +35,9 @@ export async function handleReminderCron(request: NextRequest, kind: ReminderKin
   try {
     const chapters = await runRiReminder(kind, { dryRun });
     const sent = chapters.reduce((n, c) => n + (c.result?.sent ?? 0), 0);
-    console.log(JSON.stringify({ tag, verdict: "ran", dryRun, chapters: chapters.length, sent }));
+    const errors = chapters.filter((c) => c.result?.error).length;
+    const line = JSON.stringify({ tag, verdict: errors ? "ran_with_errors" : "ran", dryRun, chapters: chapters.length, sent, errors });
+    if (errors) console.error(line); else console.log(line);
     return NextResponse.json({ kind, dryRun, chapters });
   } catch (e) {
     console.error(`[rural] ${kind} reminder failed`, e);

@@ -13,7 +13,7 @@ export type ReminderKind = "help-gap" | "income";
 
 export type ChapterReminder = {
   chapter_id: string; chapter: string; count: number; recipients: number; alert: RuralAlert;
-  result?: { sent: number; failed: number; skipped?: string };
+  result?: { sent: number; failed: number; skipped?: string; error?: string };
 };
 
 const PAGE = 1000; // PostgREST returns at most this many rows per request: read in pages.

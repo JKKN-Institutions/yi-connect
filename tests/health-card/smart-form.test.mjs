@@ -220,3 +220,56 @@ test('send outcomes: offline and signed-out cards are kept, bad answers are show
   assert.deepEqual(classifyReply(200, { ok: true, id: 'z' }), { kind: 'filed', id: 'z' })
   assert.equal(classifyReply(200, { ok: false }).kind, 'queued')
 })
+
+const { qualityChecks, describedHeadcounts, isFolderLink, specificLinks, cleanExtras, severalInstitutions } = await import('../../lib/health-card-national/checks.ts')
+const healthCard = (extra = {}) => ({ ...base, 10: C(10, 'Health'), 69: Q.get(69).choices[0], 70: C(70, 'Action'), 12: 'Membership', 52: 'No', 25: 'Wellness session', ...extra })
+const ids = ws => ws.map(w => w.id).sort()
+
+test('check 1, big number: 1,000+ or 10x typical asks how it was counted, a separate reach box and a specific link', () => {
+  assert.deepEqual(ids(qualityChecks(healthCard({ 26: '120' }))), [], 'a normal card raises nothing')
+  const w = qualityChecks(healthCard({ 26: '1200' })).find(x => x.id === 'big_number')
+  assert.ok(w, '1,200 fires'); assert.equal(w.anchor, 26)
+  assert.match(w.text, /Please explain/); assert.doesNotMatch(w.text, /error/i)
+  assert.match(w.text, /how was it counted/); assert.match(w.text, /specific post or photo/)
+  // 10x the vertical's typical (Health ~75) without reaching 1,000
+  assert.ok(qualityChecks(healthCard({ 26: '800' })).some(x => x.id === 'big_number'), '800 is >10x Health typical')
+  const sports = { ...base, 10: C(10, 'Sports'), 55: 'Membership', 56: 'Cricket', 57: 'Sports Event', 58: 'Health', 52: 'No', 25: 'Match', 26: '320' }
+  assert.ok(qualityChecks(sports).some(x => x.id === 'big_number'), '320 is >10x Sports typical (30)')
+  const reachNoBox = qualityChecks(healthCard({ 26: '5000', 31: 'https://instagram.com/p/abc' }), { count_method: 'reach' }).find(x => x.id === 'big_number')
+  assert.match(reachNoBox.text, /reach box/)
+  const done = qualityChecks(healthCard({ 26: '0', 31: 'https://instagram.com/p/abc' }), { count_method: 'reach', reach_count: '5000' })
+  assert.deepEqual(ids(done), [], 'reach moved to its own box: nothing left to explain')
+  const stillAsk = qualityChecks(healthCard({ 26: '1500', 31: 'https://instagram.com/p/abc' }), { count_method: 'headcount' }).find(x => x.id === 'big_number')
+  assert.ok(stillAsk, 'a big headcount still shows the note box (warning, never blocking)')
+  assert.doesNotMatch(stillAsk.text, /how was it counted|specific post/)
+})
+
+test('check 2, repeat: earlier same description or reused post link; newsletters ask new or same readers', () => {
+  const w = qualityChecks(healthCard({ 26: '40' }), {}, [{ kind: 'description', name: 'Asha', date: '2026-12-18' }])
+  assert.deepEqual(ids(w), ['repeat']); assert.match(w[0].text, /Filed already\? .*by Asha on 2026-12-18/)
+  const nl = qualityChecks(healthCard({ 26: '40', 25: 'Our monthly newsletter went to 40 members' }), {}, [{ kind: 'link', name: 'Ravi', date: '2026-11-01' }])
+  assert.match(nl[0].text, /new readers or the same readers/)
+  const answered = qualityChecks(healthCard({ 26: '40', 25: 'Our monthly newsletter went to 40 members' }), { readers: 'same' }, [{ kind: 'link', name: 'Ravi', date: '2026-11-01' }])
+  assert.doesNotMatch(answered[0].text, /new readers/)
+  assert.ok(isFolderLink('https://drive.google.com/drive/folders/1AbC'), 'Drive folders are shared on purpose')
+  assert.deepEqual(specificLinks({ 10: 'SIG', 31: 'https://instagram.com/p/xyz/?igsh=1', 32: 'https://drive.google.com/drive/folders/1' }), ['https://instagram.com/p/xyz'], 'the folder link is left out')
+  assert.deepEqual(specificLinks(healthCard({ 26: '1', 31: 'https://Instagram.com/p/XYZ/?igsh=1' })), ['https://instagram.com/p/xyz'])
+})
+
+test('check 3, wrong box: members > 300, students > 2,000 from one institution, or 5x the described headcount', () => {
+  assert.ok(qualityChecks(healthCard({ 26: '350' })).some(x => x.id === 'wrong_box' && /members/.test(x.text)))
+  const thalir = { ...base, 10: C(10, 'Health'), 69: Q.get(69).choices[0], 70: C(70, 'Action'), 12: 'Thalir', 73: 'GHS Erode', 25: 'Session', 27: '2500' }
+  assert.ok(qualityChecks(thalir).some(x => x.id === 'wrong_box' && /school students/.test(x.text)))
+  assert.ok(!qualityChecks({ ...thalir, 25: 'Session across 12 schools in the block' }).some(x => x.id === 'wrong_box'), 'several schools named: fine')
+  assert.ok(severalInstitutions({ 73: 'GHS Erode, PUMS Modakurichi' }))
+  const said = qualityChecks(healthCard({ 26: '250', 25: 'Over 40 members took part in the session' }))
+  assert.ok(said.some(x => x.id === 'wrong_box' && /description says 40/.test(x.text)))
+  assert.deepEqual(describedHeadcounts('Grade 10 students and 145 students, 2026 people? no: 12 Yi members'), [145, 12])
+  assert.ok(!qualityChecks(healthCard({ 26: '45', 25: '45 members took part' })).some(x => x.id === 'wrong_box'), 'matching numbers: fine')
+})
+
+test('check extras from a phone are cleaned', () => {
+  assert.deepEqual(cleanExtras({ count_method: 'reach', reach_count: '5000', mou_strength: 'lots', readers: 'x', notes: { big_number: ' billboard ', bogus: 'y' } }),
+    { count_method: 'reach', reach_count: '5000', mou_strength: null, readers: null, notes: { big_number: 'billboard' } })
+  assert.deepEqual(cleanExtras(null), {})
+})

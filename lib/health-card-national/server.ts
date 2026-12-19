@@ -6,6 +6,7 @@ import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { getCurrentPersonRoles, withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 import { buildChapterOptions, nationalLabelForYiName, type ChapterOption, type YiChapter } from "./chapters";
 import { nationalQuestion } from "./smart-form";
+import { description, normDescription, specificLinks, type RepeatHit } from "./checks";
 
 type Db = SupabaseClient<any, any, any>;
 let svc: Db | null = null;
@@ -111,3 +112,24 @@ export type HcCardRow = {
 
 export const CARD_COLS =
   "id, client_id, filer_name, filer_email, chapter_label, activity_date, vertical, answers, filed_at, corrected_at, correction_count, is_removed, removed_reason";
+
+/** Earlier cards that look like this one: same chapter + date + description, or a reused post / photo link. */
+export async function findRepeats(a: Record<string, string>, excludeId: string | null): Promise<RepeatHit[]> {
+  const hits: RepeatHit[] = [];
+  const db = hcDb();
+  const desc = normDescription(description(a));
+  if (desc && a["6"] && /^\d{4}-\d{2}-\d{2}$/.test(a["5"] ?? "")) {
+    let q = db.from(HC_TABLE).select("id, filer_name, activity_date").eq("chapter_label", a["6"]).eq("activity_date", a["5"]).eq("description_norm", desc).eq("is_removed", false).limit(3);
+    if (excludeId) q = q.neq("id", excludeId);
+    const { data } = await q;
+    for (const r of data ?? []) hits.push({ kind: "description", name: r.filer_name, date: r.activity_date });
+  }
+  const links = specificLinks(a);
+  if (links.length) {
+    let q = db.from(HC_TABLE).select("id, filer_name, activity_date").overlaps("post_links", links).neq("activity_date", a["5"] ?? "").eq("is_removed", false).limit(3);
+    if (excludeId) q = q.neq("id", excludeId);
+    const { data } = await q;
+    for (const r of data ?? []) hits.push({ kind: "link", name: r.filer_name, date: r.activity_date });
+  }
+  return hits;
+}

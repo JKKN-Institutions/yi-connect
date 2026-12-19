@@ -4,12 +4,15 @@
  * survives closing the browser. Pure over a Storage-like object, so it is testable.
  */
 import type { Answers } from "./smart-form";
+import type { CardExtras } from "./checks";
 
 export type QueuedCard = {
   client_id: string;
   answers: Answers;
   client_saved_at: string;
   edit_id?: string | null;
+  /** Answers to the "please explain" checks (not part of National's form). */
+  extras?: CardExtras;
   /** Why the last try failed: "offline" (no signal), "signin" (logged out), "server" (try later). */
   last_error?: "offline" | "signin" | "server" | null;
 };

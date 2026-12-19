@@ -130,10 +130,59 @@ const blocked = [];
   ok(!(await page.getByTestId("unsent").isVisible().catch(() => false)), "back online: the card sends by itself and the red banner goes");
   await shot("11-back-online-sent");
 
+  // 9. "Please explain" checks: warnings, never blocking
+  await fresh();
+  await pick(10, "Membership Engagement");
+  await pick(52, "No");
+  await type(26, "1500");
+  await type(25, "About 150 members joined the city walk.");
+  await page.getByTestId("warn-big_number").waitFor({ timeout: 5000 });
+  ok(await page.getByTestId("warn-big_number").isVisible(), "big number (1,500) asks how it was counted");
+  ok(await page.getByTestId("warn-wrong_box").isVisible(), "wrong box: 1,500 members, and the description says 150");
+  ok(/Please explain/.test(await page.getByTestId("warn-big_number").innerText()), "plain wording: 'Please explain'");
+  ok(!/error/i.test(await page.getByTestId("warn-big_number").innerText()), "never says 'error'");
+  await page.getByTestId("warn-big_number").getByRole("radio", { name: /^Reach/ }).click();
+  ok(await page.locator("#hc-reach").isVisible(), "reach gets its own box");
+  await page.locator("#hc-note-big_number").fill("Count from the walk's registration desk.");
+  await page.getByTestId("warn-big_number").screenshot({ path: join(OUT, "12-check-big-number.png") });
+  await page.getByTestId("warn-wrong_box").screenshot({ path: join(OUT, "13-check-wrong-box.png") });
+  await page.getByTestId("file").click();
+  await page.waitForTimeout(400);
+  ok(!(await page.getByTestId("filed").isVisible().catch(() => false)), "first tap shows the notes, does not file yet");
+  await page.getByTestId("file").click();
+  await page.getByTestId("filed").waitFor({ timeout: 5000 });
+  ok(await page.getByTestId("filed").isVisible(), "second tap files anyway: the checks never block");
+
+  // repeat: the same post link used again on another date
+  await page.getByRole("button", { name: "File another card" }).click();
+  await pick(10, "SIG");
+  await pick(52, "No");
+  await type(71, "8");
+  await type(25, "SIG meet on water");
+  await type(31, "https://www.instagram.com/p/DEMO123/");
+  await page.getByTestId("file").click();
+  await page.getByTestId("filed").waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "File another card" }).click();
+  await q(5).locator("input").fill("2026-12-10");
+  await pick(10, "SIG");
+  await pick(52, "No");
+  await type(71, "8");
+  await type(25, "Our monthly newsletter to members");
+  await type(31, "https://www.instagram.com/p/DEMO123/?igsh=xyz");
+  await page.getByTestId("warn-repeat").waitFor({ timeout: 5000 }).catch(() => {});
+  ok(await page.getByTestId("warn-repeat").isVisible(), "repeat: the same post link on another date asks 'Filed already?'");
+  ok(/new readers or the same readers/i.test(await page.getByTestId("warn-repeat").innerText()), "newsletter: asks new or same readers");
+  await page.getByTestId("warn-repeat").screenshot({ path: join(OUT, "14-check-repeat.png") });
+  await page.getByRole("button", { name: "Yes, different activity" }).click();
+  await page.getByTestId("file").click();
+  await page.getByTestId("filed").waitFor({ timeout: 5000 });
+  ok(await page.getByTestId("filed").isVisible(), "'Yes, different activity' then file: filed");
+
   // 8. Half-filled card survives closing the page
   await fresh();
   await pick(10, "Road Safety");
   await page.reload({ waitUntil: "networkidle" });
+  await q(66).waitFor({ timeout: 5000 }).catch(() => {}); // restored after the page wakes up
   ok((await shown()).includes(66), "half-filled card is still there after reopening the page");
 
   ok(blocked.length === 0, `no request tried to save anything (${blocked.length} blocked${blocked.length ? ": " + blocked.join(", ") : ""})`);

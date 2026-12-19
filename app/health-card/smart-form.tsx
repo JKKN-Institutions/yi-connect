@@ -25,6 +25,18 @@ import {
   type QueuedCard,
   type SendResult,
 } from "@/lib/health-card-national/queue";
+import {
+  COUNT_METHODS,
+  description,
+  looksRecurring,
+  normDescription,
+  qualityChecks,
+  specificLinks,
+  type CardExtras,
+  type CheckId,
+  type RepeatHit,
+  type Warning,
+} from "@/lib/health-card-national/checks";
 
 export type FormProfile = { name: string; role: string; email: string; chapterLabel: string | null };
 type Dup = { name: string; filedAt: string };
@@ -155,6 +167,86 @@ function Question({
   );
 }
 
+function WarningBox({
+  w,
+  extras,
+  setExtras,
+  setNote,
+  recurring,
+  acked,
+  onAck,
+  flash,
+}: {
+  w: Warning;
+  extras: CardExtras;
+  setExtras: (f: (x: CardExtras) => CardExtras) => void;
+  setNote: (id: CheckId, text: string) => void;
+  recurring: boolean;
+  acked: boolean;
+  onAck: () => void;
+  flash: boolean;
+}) {
+  const digits = (v: string) => v.replace(/[^\d]/g, "").slice(0, 9);
+  return (
+    <div className="hc-dup" id={`hc-warn-${w.id}`} data-testid={`warn-${w.id}`} style={flash && !acked ? { boxShadow: "0 0 0 4px rgba(217,154,0,.35)" } : undefined}>
+      <div>{w.text}</div>
+      {w.id === "big_number" && (
+        <div className="hc-q">
+          <span className="hc-label">How was it counted?</span>
+          <div className="hc-choices" role="radiogroup" aria-label="How was it counted?">
+            {COUNT_METHODS.map((m) => (
+              <button key={m.key} type="button" role="radio" aria-checked={extras.count_method === m.key} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, count_method: m.key }))}>
+                <span className="hc-dot" aria-hidden />
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
+          {extras.count_method === "reach" && (
+            <div className="hc-q">
+              <label className="hc-label" htmlFor="hc-reach">Reach (views, listeners, readers, billboard)</label>
+              <span className="hc-hint">Put the reach here. In the people box above, put only people who actually took part.</span>
+              <input id="hc-reach" className="hc-field" inputMode="numeric" value={extras.reach_count ?? ""} onChange={(e) => setExtras((x) => ({ ...x, reach_count: digits(e.target.value) }))} />
+            </div>
+          )}
+          {extras.count_method === "mou" && (
+            <div className="hc-q">
+              <label className="hc-label" htmlFor="hc-mou">Total strength of the partner institution (MoU)</label>
+              <span className="hc-hint">Put the institution&apos;s strength here. In the people box above, put only people who actually took part.</span>
+              <input id="hc-mou" className="hc-field" inputMode="numeric" value={extras.mou_strength ?? ""} onChange={(e) => setExtras((x) => ({ ...x, mou_strength: digits(e.target.value) }))} />
+            </div>
+          )}
+        </div>
+      )}
+      {w.id === "repeat" && recurring && (
+        <div className="hc-q">
+          <span className="hc-label">New readers or the same readers?</span>
+          <div className="hc-choices" role="radiogroup" aria-label="New readers or the same readers?">
+            {(["new", "same"] as const).map((r) => (
+              <button key={r} type="button" role="radio" aria-checked={extras.readers === r} className="hc-choice" onClick={() => setExtras((x) => ({ ...x, readers: r }))}>
+                <span className="hc-dot" aria-hidden />
+                <span>{r === "new" ? "New readers" : "The same readers as before"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="hc-q">
+        <label className="hc-label" htmlFor={`hc-note-${w.id}`}>Please explain (optional)</label>
+        <textarea id={`hc-note-${w.id}`} className="hc-field" style={{ minHeight: "4.5rem" }} value={extras.notes?.[w.id] ?? ""} onChange={(e) => setNote(w.id, e.target.value)} />
+      </div>
+      <div style={{ marginTop: ".6rem" }}>
+        {acked ? (
+          <span style={{ color: "#229434", fontWeight: 700 }}>Noted. You can file.</span>
+        ) : (
+          <button type="button" className="hc-btn hc-ghost hc-wide" onClick={onAck}>
+            {w.id === "repeat" ? "Yes, different activity" : "OK, file it as it is"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SmartForm({ mode, chapters, profile, today, editId = null, initialAnswers = null, isChair = false, demoFiled = null }: Props) {
   const keys = storageKeys(mode);
   const [answers, setAnswers] = useState<Answers>(() => initialAnswers ?? startAnswers(profile, chapters, today));
@@ -172,6 +264,10 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   const [dups, setDups] = useState<Dup[]>([]);
   const [dupAck, setDupAck] = useState(false);
   const [dupFlash, setDupFlash] = useState(false);
+  const [repeats, setRepeats] = useState<RepeatHit[]>([]);
+  const [extras, setExtras] = useState<CardExtras>({});
+  const [acked, setAcked] = useState<CheckId[]>([]);
+  const [warnedOnce, setWarnedOnce] = useState(false);
   const flushing = useRef(false);
 
   const visible = useMemo(() => visibleQuestions(answers), [answers]);
@@ -263,43 +359,63 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
     };
   }, [flush, keys.queue]);
 
-  // ── duplicate warning: same chapter + date + vertical ──
+  // ── look-ups for the warnings: same chapter + date + vertical, and repeats ──
   const dk = duplicateKey(answers);
   const dkStr = dk ? `${dk.chapter}|${dk.date}|${dk.vertical}` : "";
+  const descNorm = normDescription(description(answers));
+  const linkStr = specificLinks(answers).join(" ");
+  const lookKey = `${dkStr}#${answers[6] ?? ""}|${answers[5] ?? ""}|${descNorm}|${linkStr}`;
   useEffect(() => {
     setDupAck(false);
-    setDups([]);
-    if (!dk) return;
+  }, [dkStr]);
+  useEffect(() => {
     let cancelled = false;
     const t = window.setTimeout(async () => {
       let found: Dup[] = [];
+      let rep: RepeatHit[] = [];
       if (mode === "demo") {
-        if (demoFiled && demoFiled.chapter === dk.chapter && demoFiled.date === dk.date && demoFiled.vertical === dk.vertical) {
+        if (dk && demoFiled && demoFiled.chapter === dk.chapter && demoFiled.date === dk.date && demoFiled.vertical === dk.vertical) {
           found.push({ name: demoFiled.name, filedAt: new Date(Date.now() - 3 * 3600_000).toISOString() });
         }
         const filed = JSON.parse(localStorage.getItem(keys.filed) ?? "[]") as Array<{ answers: Answers; at: string }>;
+        const myLinks = linkStr ? linkStr.split(" ") : [];
         for (const f of filed) {
-          if (f.answers[6] === dk.chapter && f.answers[5] === dk.date && f.answers[10] === dk.vertical) found.push({ name: f.answers[1] ?? "you", filedAt: f.at });
+          const fa = f.answers;
+          if (dk && fa[6] === dk.chapter && fa[5] === dk.date && fa[10] === dk.vertical) found.push({ name: fa[1] ?? "you", filedAt: f.at });
+          if (descNorm && fa[6] === answers[6] && fa[5] === answers[5] && normDescription(description(fa)) === descNorm) rep.push({ kind: "description", name: fa[1] ?? "you", date: fa[5] ?? "" });
+          else if (myLinks.length && fa[5] !== answers[5] && specificLinks(fa).some((l) => myLinks.includes(l))) rep.push({ kind: "link", name: fa[1] ?? "you", date: fa[5] ?? "" });
         }
-      } else if (navigator.onLine) {
+      } else if (navigator.onLine && (dk || descNorm || linkStr)) {
         try {
-          const p = new URLSearchParams({ chapter: dk.chapter, date: dk.date, vertical: dk.vertical });
-          if (editId) p.set("exclude", editId);
-          const res = await fetch(`/health-card/api/duplicates?${p}`);
+          const res = await fetch("/health-card/api/check", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ answers, exclude: editId }),
+          });
           const body = await res.json();
           found = Array.isArray(body.matches) ? body.matches : [];
+          rep = Array.isArray(body.repeats) ? body.repeats : [];
         } catch {
           found = [];
+          rep = [];
         }
       }
-      if (!cancelled) setDups(found);
-    }, 350);
+      if (!cancelled) {
+        setDups(found);
+        setRepeats(rep);
+      }
+    }, 500);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dkStr, mode, editId]);
+  }, [lookKey, mode, editId]);
+
+  // ── "please explain" checks (warnings only; never stop a card) ──
+  const warnings = useMemo(() => qualityChecks(answers, extras, repeats), [answers, extras, repeats]);
+  const unacked = warnings.filter((w) => !acked.includes(w.id));
+  const setNote = (id: CheckId, text: string) => setExtras((x) => ({ ...x, notes: { ...(x.notes ?? {}), [id]: text } }));
 
   function setAnswer(no: number, v: string) {
     setAnswers((prev) => {
@@ -340,8 +456,15 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
       scrollTo("#hc-dup");
       return;
     }
+    // Warnings never block: the first tap shows them, the next tap files.
+    if (unacked.length && !warnedOnce) {
+      setWarnedOnce(true);
+      setFormMessage("Please look at the note in yellow before filing. You can still file as it is.");
+      scrollTo(`#hc-warn-${unacked[0].id}`);
+      return;
+    }
     setBusy(true);
-    const card: QueuedCard = { client_id: newId(), answers, client_saved_at: new Date().toISOString(), edit_id: editId };
+    const card: QueuedCard = { client_id: newId(), answers, extras, client_saved_at: new Date().toISOString(), edit_id: editId };
     // Keep it on the phone FIRST, so nothing is lost if the signal or the browser drops mid-send.
     setQueue(enqueue(localStorage, keys.queue, { ...card, last_error: "offline" }));
     if (!editId) writeDraft(localStorage, keys.draft, null);
@@ -368,6 +491,9 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
     if (!editId) writeDraft(localStorage, keys.draft, null);
     setAnswers(startAnswers(profile, chapters, today));
     setErrors({});
+    setExtras({});
+    setAcked([]);
+    setWarnedOnce(false);
     setDone(null);
     setRestored(false);
     setFormMessage(null);
@@ -521,6 +647,21 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
                         </div>
                       </div>
                     )}
+                    {warnings
+                      .filter((w) => (visible.includes(w.anchor) ? w.anchor : visible[visible.length - 1]) === no)
+                      .map((w) => (
+                        <WarningBox
+                          key={w.id}
+                          w={w}
+                          extras={extras}
+                          setExtras={setExtras}
+                          setNote={setNote}
+                          recurring={looksRecurring(answers)}
+                          acked={acked.includes(w.id)}
+                          onAck={() => setAcked((a) => [...a, w.id])}
+                          flash={warnedOnce}
+                        />
+                      ))}
                   </div>
                 ))}
             </section>

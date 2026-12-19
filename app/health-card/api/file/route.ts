@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { chairChapterLabels, getHcUser, hcDb, HC_TABLE, loadChapterOptions } from "@/lib/health-card-national/server";
+import { chairChapterLabels, findRepeats, getHcUser, hcDb, HC_TABLE, loadChapterOptions } from "@/lib/health-card-national/server";
+import { cleanExtras, description, normDescription, qualityChecks, specificLinks } from "@/lib/health-card-national/checks";
 import { NATIONAL_FORM_ID, NATIONAL_FORM_VERSION } from "@/lib/health-card-national/national-form-2026";
 import { indiaToday, toNationalAnswers, validateAnswers, type Answers } from "@/lib/health-card-national/smart-form";
 
@@ -19,6 +20,7 @@ type Body = {
   client_saved_at?: unknown;
   from_queue?: unknown;
   edit_id?: unknown;
+  extras?: unknown;
 };
 
 function cleanAnswers(raw: unknown): Answers | null {
@@ -73,7 +75,22 @@ export async function POST(req: Request) {
   const chapter = chapters.find((c) => c.label === answers["6"]);
   if (!chapter) return NextResponse.json({ ok: false, error: "Please pick your chapter from the list.", errors: { 6: "Please pick your chapter." } }, { status: 422 });
 
+  // "Please explain" checks: warnings only, never a reason to refuse a card.
+  const extras = cleanExtras(body.extras);
+  const repeats = await findRepeats(answers, editId);
+  const fired = qualityChecks(answers, extras, repeats).map((w) => w.id);
+  const notes: Record<string, string> = {};
+  for (const id of fired) if (extras.notes?.[id]) notes[id] = extras.notes[id]!;
+
   const row = {
+    checks_fired: fired,
+    check_notes: notes,
+    count_method: extras.count_method ?? null,
+    reach_count: extras.reach_count ? Number(extras.reach_count) : null,
+    mou_strength: extras.mou_strength ? Number(extras.mou_strength) : null,
+    readers: extras.readers ?? null,
+    description_norm: normDescription(description(answers)) || null,
+    post_links: specificLinks(answers),
     filer_name: answers["1"]!.trim(),
     filer_role: answers["2"]!,
     chapter_label: chapter.label,

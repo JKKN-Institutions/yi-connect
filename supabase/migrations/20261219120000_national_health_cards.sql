@@ -49,6 +49,17 @@ create table if not exists yi_connect.national_health_cards (
   client_saved_at timestamptz,                          -- when the phone saved it (offline cards)
   sent_late_offline boolean not null default false,     -- reached us from the phone's offline queue
 
+  -- "Please explain" checks (Director, 19 Dec 2026): warnings only, never blocking.
+  -- Not part of National's form; kept beside it.
+  checks_fired text[] not null default '{}',            -- of: big_number, repeat, wrong_box
+  check_notes jsonb not null default '{}',              -- check id -> the filer's explanation
+  count_method text check (count_method in ('headcount', 'registrations', 'reach', 'mou', 'estimate')),
+  reach_count integer check (reach_count >= 0),         -- views / listeners / readers / billboard
+  mou_strength integer check (mou_strength >= 0),       -- partner institution's total strength
+  readers text check (readers in ('new', 'same')),      -- recurring media: new or same readers
+  description_norm text,                                -- for "same chapter + date + description"
+  post_links text[] not null default '{}',              -- specific post / photo links (no folders)
+
   -- Chapter Chair corrections (never a hard delete)
   corrected_at timestamptz,
   corrected_by uuid,
@@ -68,6 +79,7 @@ create table if not exists yi_connect.national_health_cards (
   updated_at timestamptz not null default now(),
 
   check (jsonb_typeof(answers) = 'object'),
+  check (jsonb_typeof(check_notes) = 'object'),
   check (not is_removed or removed_at is not null)
 );
 
@@ -75,6 +87,8 @@ create table if not exists yi_connect.national_health_cards (
 create index if not exists national_health_cards_dup_idx
   on yi_connect.national_health_cards (chapter_label, activity_date, vertical)
   where not is_removed;
+create index if not exists national_health_cards_links_idx
+  on yi_connect.national_health_cards using gin (post_links);
 create index if not exists national_health_cards_chapter_idx
   on yi_connect.national_health_cards (chapter_label, filed_at desc);
 create index if not exists national_health_cards_filer_idx

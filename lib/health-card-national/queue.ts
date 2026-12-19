@@ -11,6 +11,8 @@ export type QueuedCard = {
   answers: Answers;
   client_saved_at: string;
   edit_id?: string | null;
+  /** A Chair / Co-Chair correction: why it was corrected (required with edit_id). */
+  edit_reason?: string;
   /** Answers to the "please explain" checks (not part of National's form). */
   extras?: CardExtras;
   /** Why the last try failed: "offline" (no signal), "signin" (logged out), "server" (try later). */

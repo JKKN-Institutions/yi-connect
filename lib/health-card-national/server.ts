@@ -3,8 +3,9 @@ import "server-only";
 import { cache } from "react";
 import { createClient as createSb, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createSessionClient } from "@/lib/supabase/server";
-import { getCurrentPersonRoles, withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
+import { withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 import { buildChapterOptions, nationalLabelForYiName, type ChapterOption, type YiChapter } from "./chapters";
+import { CHAIR_ROLES, chairChapters, filerChapters, pickPersonByEmail, type HcIdentity } from "./access";
 import { fromNationalAnswers, nationalQuestion } from "./smart-form";
 import { description, normDescription, repeatHits, specificLinks, type RepeatHit } from "./checks";
 
@@ -50,49 +51,83 @@ const ROLE_FROM_DIRECTORY: Record<string, string> = {
 };
 
 /**
- * What Yi Connect already knows about this person, for the details card:
- * yi_directory (the mother source), found by login first and then by email.
+ * This login's yi_directory person (the mother source) and its roles, with each role's
+ * is_active made EFFECTIVE (stored flag AND inside valid_from / valid_until).
+ * Found by login first, then by the login's verified email (a role-holder whose row is not
+ * linked to a login yet). Read-only. Fails closed: no person, an inactive person, an
+ * ambiguous email or a failed read = null.
+ */
+export const loadHcIdentity = cache(async (userId: string, email: string): Promise<HcIdentity> => {
+  try {
+    const dir = hcDb().schema("yi_directory");
+    let { data: person } = await dir.from("people").select("id, full_name, is_active, user_id").eq("user_id", userId).maybeSingle();
+    if (!person) {
+      const { data } = await dir.from("people").select("id, full_name, is_active, user_id").ilike("email", email.replace(/[%_\\]/g, "\\$&")).limit(5);
+      person = pickPersonByEmail((data ?? []) as Array<{ id: string; full_name: string | null; is_active: boolean | null; user_id: string | null }>, userId);
+    }
+    if (!person || person.is_active === false) return null;
+    const { data: roles, error } = await dir
+      .from("role_assignments")
+      .select("app, role, yi_chapter, is_active, is_primary, valid_from, valid_until")
+      .eq("person_id", person.id);
+    if (error) return null;
+    return {
+      personId: person.id,
+      name: person.full_name ?? "",
+      roles: (roles ?? []).map((r: any) => ({
+        app: r.app,
+        role: r.role,
+        yi_chapter: r.yi_chapter,
+        is_active: !!r.is_active && withinValidityWindow(r.valid_from, r.valid_until),
+        is_primary: !!r.is_primary,
+      })),
+    };
+  } catch {
+    return null;
+  }
+});
+
+export type HcAccess = {
+  user: { id: string; email: string };
+  identity: HcIdentity;
+  /** National chapter labels this person files for. Empty = not known to Yi Connect: may not file. */
+  chapters: string[];
+  /** National chapter labels this person chairs or co-chairs: may correct / remove there. */
+  chairOf: string[];
+};
+
+/** The signed-in person and what they may do here, or null when signed out. */
+export const getHcAccess = cache(async (): Promise<HcAccess | null> => {
+  const user = await getHcUser();
+  if (!user) return null;
+  const identity = await loadHcIdentity(user.id, user.email);
+  const labels = nationalQuestion(6).choices;
+  return { user, identity, chapters: filerChapters(identity, labels), chairOf: chairChapters(identity, labels) };
+});
+
+/**
+ * What Yi Connect already knows about this person, for the details card.
  * Missing pieces stay blank and the person picks them.
  */
 export async function loadProfile(user: { id: string; email: string }): Promise<HcProfile> {
-  const db = hcDb();
-  const dir = db.schema("yi_directory");
-  let { data: person } = await dir.from("people").select("id, full_name, is_active").eq("user_id", user.id).maybeSingle();
-  if (!person) {
-    const { data } = await dir.from("people").select("id, full_name, is_active").ilike("email", user.email.replace(/[%_\\]/g, "\\$&")).limit(1);
-    person = data?.[0] ?? null;
-  }
+  const id = await loadHcIdentity(user.id, user.email);
   const out: HcProfile = { name: "", role: "", email: user.email, chapterLabel: null };
-  if (!person || person.is_active === false) return out;
-  out.name = person.full_name ?? "";
-  const { data: roles } = await dir
-    .from("role_assignments")
-    .select("app, role, yi_chapter, is_active, is_primary, valid_from, valid_until")
-    .eq("person_id", person.id);
-  const live = (roles ?? []).filter((r: any) => r.is_active && withinValidityWindow(r.valid_from, r.valid_until));
-  const chair = live.find((r: any) => r.app === "yi" && ROLE_FROM_DIRECTORY[r.role] && r.yi_chapter);
+  if (!id) return out;
+  out.name = id.name;
+  const live = id.roles.filter((r) => r.is_active);
+  const chair = live.find((r) => CHAIR_ROLES.includes(r.role) && r.yi_chapter);
   if (chair) out.role = ROLE_FROM_DIRECTORY[chair.role];
-  const withChapter = chair ?? live.find((r: any) => r.is_primary && r.yi_chapter) ?? live.find((r: any) => r.yi_chapter);
+  const withChapter = chair ?? live.find((r) => r.is_primary && r.yi_chapter) ?? live.find((r) => r.yi_chapter);
   out.chapterLabel = nationalLabelForYiName(withChapter?.yi_chapter, nationalQuestion(6).choices);
   return out;
 }
 
 /**
- * National chapter labels this person may correct or remove cards for: an active
- * yi_directory role app='yi' chapter_chair / chapter_co_chair for that chapter.
+ * National chapter labels this person may correct or remove cards for: an active, in-date
+ * chapter_chair / chapter_co_chair role for that chapter (access.ts chairChapters).
  * Fails closed: no directory identity, no role, or an unknown chapter name = none.
  */
-export const chairChapterLabels = cache(async (): Promise<string[]> => {
-  const me = await getCurrentPersonRoles();
-  if (!me) return [];
-  const labels = new Set<string>();
-  for (const a of me.assignments) {
-    if (!a.is_active || a.app !== "yi" || !ROLE_FROM_DIRECTORY[a.role]) continue;
-    const label = nationalLabelForYiName(a.yi_chapter, nationalQuestion(6).choices);
-    if (label) labels.add(label);
-  }
-  return [...labels];
-});
+export const chairChapterLabels = cache(async (): Promise<string[]> => (await getHcAccess())?.chairOf ?? []);
 
 export type HcCardRow = {
   id: string;

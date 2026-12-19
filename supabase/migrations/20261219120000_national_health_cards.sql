@@ -60,14 +60,19 @@ create table if not exists yi_connect.national_health_cards (
   description_norm text,                                -- for "same chapter + date + description"
   post_links text[] not null default '{}',              -- specific post / photo links (no folders)
 
-  -- Chapter Chair corrections (never a hard delete)
+  -- Chapter Chair / Co-Chair corrections (never a hard delete). Each correct, remove and
+  -- put back says who and why (Director, 19 Dec 2026): the latest in the columns below,
+  -- every one of them, in order, in change_log.
   corrected_at timestamptz,
   corrected_by uuid,
+  corrected_reason text,
   correction_count integer not null default 0,
   is_removed boolean not null default false,
   removed_at timestamptz,
   removed_by uuid,
   removed_reason text,
+  -- [{ "at", "action": corrected | removed | put_back, "by": auth.users.id, "by_email", "reason" }]
+  change_log jsonb not null default '[]',
 
   -- Later: CII Salesforce. Nothing sends yet.
   salesforce_sync_status text not null default 'pending'
@@ -80,6 +85,7 @@ create table if not exists yi_connect.national_health_cards (
 
   check (jsonb_typeof(answers) = 'object'),
   check (jsonb_typeof(check_notes) = 'object'),
+  check (jsonb_typeof(change_log) = 'array'),
   check (not is_removed or removed_at is not null)
 );
 

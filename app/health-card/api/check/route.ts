@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { findRepeats, getHcUser, hcDb, HC_TABLE } from "@/lib/health-card-national/server";
+import { findRepeats, getHcAccess, hcDb, HC_TABLE } from "@/lib/health-card-national/server";
 
 /**
  * Read-only look-ups for the form's warnings (nothing is written):
@@ -10,8 +10,10 @@ import { findRepeats, getHcUser, hcDb, HC_TABLE } from "@/lib/health-card-nation
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const user = await getHcUser();
-  if (!user) return NextResponse.json({ ok: false, matches: [], repeats: [] }, { status: 401 });
+  const access = await getHcAccess();
+  if (!access) return NextResponse.json({ ok: false, matches: [], repeats: [] }, { status: 401 });
+  // Only people Yi Connect knows may file, so only they get look-ups.
+  if (access.chapters.length === 0) return NextResponse.json({ ok: false, matches: [], repeats: [] }, { status: 403 });
   let body: { answers?: unknown; exclude?: unknown };
   try {
     body = await req.json();

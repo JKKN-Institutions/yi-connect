@@ -532,6 +532,8 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   const jump = useRef<"blank" | "review" | "open" | null>(editId ? "review" : null);
   // faster filing: offers from earlier cards and Yi Connect (the filer taps to accept; see prefill.ts)
   const [prefill, setPrefill] = useState<Prefill>(EMPTY_PREFILL);
+  // a Chair / Co-Chair correction must say why (Director, 19 Dec 2026)
+  const [editReason, setEditReason] = useState("");
   const [phoneVertical, setPhoneVertical] = useState<string | undefined>(undefined);
   const [copied, setCopied] = useState<null | { what: string; undo: Answers; at: string }>(null);
   const [eventPick, setEventPick] = useState<YiEvent | null>(null);
@@ -729,6 +731,11 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
       window.setTimeout(() => scrollTo(first && PROFILE.has(first) ? "#hc-me" : `#q-${first}`), 50);
       return;
     }
+    if (editId && !editReason.trim()) {
+      setFormMessage("Please say why you are correcting this card.");
+      scrollTo("#hc-edit-reason");
+      return;
+    }
     if (dups.length && !dupAck) {
       setDupFlash(true);
       scrollTo("#hc-dup");
@@ -742,7 +749,7 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
       return;
     }
     setBusy(true);
-    const card: QueuedCard = { client_id: newId(), answers, extras, client_saved_at: new Date().toISOString(), edit_id: editId };
+    const card: QueuedCard = { client_id: newId(), answers, extras, client_saved_at: new Date().toISOString(), edit_id: editId, ...(editId ? { edit_reason: editReason.trim() } : {}) };
     // Keep it on the phone FIRST, so nothing is lost if the signal or the browser drops mid-send.
     setQueue(enqueue(localStorage, keys.queue, { ...card, last_error: "offline" }));
     if (!editId) writeDraft(localStorage, keys.draft, null);
@@ -1307,6 +1314,24 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
                     </div>
                   );
                 })}
+
+                {editId && (
+                  <div className="hc-q" id="hc-edit-reason">
+                    <label className="hc-label" htmlFor="hc-edit-why">
+                      Why are you correcting this card?
+                    </label>
+                    <p className="hc-hint">Kept with the card, with your name, so the chapter can see what changed and why.</p>
+                    <input
+                      id="hc-edit-why"
+                      className="hc-field"
+                      data-testid="edit-reason"
+                      value={editReason}
+                      maxLength={500}
+                      placeholder="For example: wrong date, numbers fixed"
+                      onChange={(e) => setEditReason(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 {formMessage && (
                   <p className="hc-err hc-form-msg" role="alert">

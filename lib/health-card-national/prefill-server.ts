@@ -2,7 +2,8 @@ import "server-only";
 
 import { hcDb, HC_TABLE, loadChapterOptions } from "./server";
 import { fromNationalAnswers } from "./smart-form";
-import { buildPrefill, type Prefill, type YiEvent } from "./prefill";
+import { buildPrefill, EMPTY_PREFILL, type Prefill, type YiEvent } from "./prefill";
+import { memoryAllowed } from "./access";
 
 const DAY = 86_400_000;
 const indiaDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -12,8 +13,11 @@ const indiaDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toI
  * (for "File like last time" and the name chips) and Yi Connect's own events and planned
  * activities within a week before the activity date. Every query is a select; any one of
  * them failing just leaves that part empty.
+ * `myChapters` = the filer's own chapters (getHcAccess). Another chapter's memory is never
+ * read: the answer is the empty offers.
  */
-export async function loadPrefill(chapterLabel: string, date: string): Promise<Prefill> {
+export async function loadPrefill(chapterLabel: string, date: string, myChapters: readonly string[]): Promise<Prefill> {
+  if (!memoryAllowed(myChapters, chapterLabel)) return EMPTY_PREFILL;
   const db = hcDb();
   let cards: Array<{ answers: Record<string, string>; date: string }> = [];
   try {

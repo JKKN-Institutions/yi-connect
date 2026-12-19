@@ -1,6 +1,6 @@
-import { HealthCardSignIn } from "./sign-in";
+import { HealthCardNotKnown, HealthCardSignIn } from "./sign-in";
 import { SmartForm } from "./smart-form";
-import { CARD_COLS, chairChapterLabels, getHcUser, hcDb, HC_TABLE, loadChapterOptions, loadProfile, type HcCardRow } from "@/lib/health-card-national/server";
+import { CARD_COLS, getHcAccess, hcDb, HC_TABLE, loadChapterOptions, loadProfile, type HcCardRow } from "@/lib/health-card-national/server";
 import { fromNationalAnswers, indiaToday } from "@/lib/health-card-national/smart-form";
 
 export const dynamic = "force-dynamic";
@@ -28,8 +28,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default async function HealthCardPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   const { edit } = await searchParams;
-  const user = await getHcUser();
-  if (!user) {
+  const access = await getHcAccess();
+  if (!access) {
     return (
       <Shell>
         <HealthCardSignIn />
@@ -40,7 +40,17 @@ export default async function HealthCardPage({ searchParams }: { searchParams: P
     );
   }
 
-  const [chapters, profile, chairOf] = await Promise.all([loadChapterOptions(), loadProfile(user), chairChapterLabels()]);
+  const { user, chairOf } = access;
+  // Rule 1 (Director, 19 Dec 2026): only people Yi Connect already knows may file.
+  if (access.chapters.length === 0) {
+    return (
+      <Shell>
+        <HealthCardNotKnown email={user.email} />
+      </Shell>
+    );
+  }
+
+  const [chapters, profile] = await Promise.all([loadChapterOptions(), loadProfile(user)]);
 
   if (edit) {
     const { data } = /^[0-9a-f-]{36}$/i.test(edit)

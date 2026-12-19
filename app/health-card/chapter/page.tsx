@@ -1,14 +1,15 @@
-import { HealthCardSignIn } from "../sign-in";
+import { HealthCardNotKnown, HealthCardSignIn } from "../sign-in";
 import { ChapterCardsView } from "./cards-view";
-import { CARD_COLS, chairChapterLabels, getHcUser, hcDb, HC_TABLE, type HcCardRow } from "@/lib/health-card-national/server";
+import { CARD_COLS, getHcAccess, hcDb, HC_TABLE, type HcCardRow } from "@/lib/health-card-national/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: { absolute: "Chapter Health Cards" } };
 
 /** The Chapter Chair / Co-Chair's list: every card for their chapter, with Correct and Remove. */
 export default async function ChapterCardsPage() {
-  const user = await getHcUser();
-  const chairOf = user ? await chairChapterLabels() : [];
+  const access = await getHcAccess();
+  const user = access?.user ?? null;
+  const chairOf = access?.chairOf ?? [];
   let cards: HcCardRow[] = [];
   if (chairOf.length) {
     const { data } = await hcDb().from(HC_TABLE).select(CARD_COLS).in("chapter_label", chairOf).order("activity_date", { ascending: false }).limit(300);
@@ -33,6 +34,8 @@ export default async function ChapterCardsPage() {
       <main className="hc-wrap">
         {!user ? (
           <HealthCardSignIn />
+        ) : access && access.chapters.length === 0 ? (
+          <HealthCardNotKnown email={user.email} />
         ) : chairOf.length === 0 ? (
           <>
             <section className="hc-notice" role="alert">

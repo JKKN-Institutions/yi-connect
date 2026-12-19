@@ -3,14 +3,17 @@
 import { useState, useSyncExternalStore } from "react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { readQueue, storageKeys } from "@/lib/health-card-national/queue";
+import { NOT_KNOWN_MESSAGE } from "@/lib/health-card-national/access";
 
 /**
  * Sign in with a one-time code by email: no password. Same Supabase email login
  * Yi Recognitions uses (signInWithOtp + verifyOtp); the same email also carries a
  * link, which lands on /auth/callback and comes back here.
- * Anyone in any chapter may file, so a first-time email gets a login made for it
- * (shouldCreateUser). Yi Connect's own sign-up trigger ignores emails that are not
- * on its approved list, so this gives no Yi Connect dashboard access.
+ * Only people Yi Connect already knows may file (Director, 19 Dec 2026): the email is
+ * checked first (/health-card/api/who, read-only). An unknown email gets the "ask your
+ * Chapter Chair" message, and no code and no login are made for it. A known role-holder
+ * who has never signed in before gets their login made on this first code. The server
+ * checks again after sign-in (page.tsx and every /health-card/api route).
  */
 export function HealthCardSignIn() {
   const [email, setEmail] = useState("");
@@ -31,6 +34,24 @@ export function HealthCardSignIn() {
     if (!to) return;
     setBusy(true);
     setMsg(null);
+    // Is this someone Yi Connect knows? Unknown: say so, send nothing, make no login.
+    const who = await fetch("/health-card/api/who", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: to }),
+    })
+      .then(async (r) => ({ status: r.status, body: (await r.json().catch(() => null)) as { known?: boolean; error?: string } | null }))
+      .catch(() => null);
+    if (!who || !who.body) {
+      setBusy(false);
+      setMsg({ ok: false, text: "No signal. Please try again." });
+      return;
+    }
+    if (who.body.known !== true) {
+      setBusy(false);
+      setMsg({ ok: false, text: who.status === 200 ? NOT_KNOWN_MESSAGE : who.body.error ?? "We couldn't check just now. Please try again in a minute." });
+      return;
+    }
     const { error } = await createBrowserSupabaseClient().auth.signInWithOtp({
       email: to,
       options: { shouldCreateUser: true, emailRedirectTo: `${window.location.origin}/auth/callback?next=/health-card` },
@@ -76,7 +97,7 @@ export function HealthCardSignIn() {
         {!sentTo ? (
           <form onSubmit={send}>
             <h2 className="hc-title">Sign in to file a card</h2>
-            <p className="hc-lead">No password. We email you a code. Any Yi member of any chapter can file.</p>
+            <p className="hc-lead">No password. We email you a code. Use the email your chapter has in Yi Connect.</p>
             <div className="hc-q">
               <label className="hc-label" htmlFor="hc-email">
                 Your email
@@ -148,11 +169,44 @@ export function HealthCardSignIn() {
           </form>
         )}
         {msg && !(msg.ok && sentTo) && (
-          <p role="status" className={msg.ok ? "hc-msg hc-msg-ok" : "hc-msg hc-msg-bad"}>
+          <p role="status" className={msg.ok ? "hc-msg hc-msg-ok" : "hc-msg hc-msg-bad"} data-testid={msg.text === NOT_KNOWN_MESSAGE ? "not-known" : undefined}>
             {msg.text}
           </p>
         )}
       </section>
+    </>
+  );
+}
+
+/**
+ * Shown to a signed-in login that Yi Connect does not know (no active chapter role).
+ * Says why, on the page (never a silent redirect), and offers to sign out and try
+ * another email.
+ */
+export function HealthCardNotKnown({ email }: { email: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <section className="hc-notice" role="alert" data-testid="not-known">
+        <strong>{NOT_KNOWN_MESSAGE}</strong>
+        <div>
+          You are signed in as <b>{email}</b>. Only Yi members with a chapter role in Yi Connect can file a Health Card.
+        </div>
+      </section>
+      <p className="hc-page-foot">
+        <button
+          type="button"
+          className="hc-btn hc-ghost hc-wide"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await createBrowserSupabaseClient().auth.signOut().catch(() => null);
+            window.location.reload();
+          }}
+        >
+          {busy ? "Signing out…" : "Use a different email"}
+        </button>
+      </p>
     </>
   );
 }

@@ -1,0 +1,47 @@
+/* Yi Chapter Health Card (/health-card). Scoped under .hc-root; Yi 2026 palette
+   (Saffron #FD7215, Green #229434, Navy #000066). Phone first: 48px+ tap targets, 17px text. */
+@layer components {
+  .hc-root { min-height: 100dvh; background: #faf8f4; color: #1b1b2f; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Tamil", sans-serif; font-size: 17px; line-height: 1.45; }
+  :where(.hc-root) .hc-wrap { max-width: 34rem; margin: 0 auto; padding: 0 1rem 7rem; }
+  :where(.hc-root) .hc-top { background: #000066; color: #fff; padding: 1rem 1rem 1.1rem; }
+  :where(.hc-root) .hc-top h1 { font-size: 1.35rem; font-weight: 800; margin: 0; }
+  :where(.hc-root) .hc-top p { margin: .15rem 0 0; opacity: .85; font-size: .95rem; }
+  :where(.hc-root) .hc-stripe { height: 5px; background: linear-gradient(90deg, #FD7215 0 33%, #fff 33% 66%, #229434 66%); }
+  :where(.hc-root) .hc-card { border-radius: 1rem; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px rgba(0,0,0,.06); padding: 1rem; margin-top: .9rem; }
+  :where(.hc-root) .hc-q { margin-top: 1.1rem; }
+  :where(.hc-root) .hc-label { display: block; font-weight: 700; color: #000066; margin-bottom: .35rem; }
+  :where(.hc-root) .hc-hint { display: block; font-size: .85rem; color: rgba(0,0,0,.6); margin: -.2rem 0 .4rem; word-break: break-word; }
+  :where(.hc-root) .hc-field { display: block; width: 100%; min-height: 3rem; border-radius: .75rem; border: 1.5px solid rgba(0,0,0,.18); background: #fff; padding: .7rem .8rem; font-size: 1.05rem; outline: none; color: inherit; }
+  :where(.hc-root) textarea.hc-field { min-height: 7rem; }
+  :where(.hc-root) .hc-field:focus { border-color: #FD7215; box-shadow: 0 0 0 3px rgba(253,114,21,.25); }
+  :where(.hc-root) .hc-field[aria-invalid="true"] { border-color: #c0262d; }
+  :where(.hc-root) .hc-err { color: #c0262d; font-size: .9rem; font-weight: 600; margin-top: .3rem; }
+  :where(.hc-root) .hc-choices { display: grid; gap: .5rem; }
+  :where(.hc-root) .hc-choice { display: flex; align-items: center; gap: .6rem; min-height: 3rem; width: 100%; text-align: left; border-radius: .75rem; border: 1.5px solid rgba(0,0,102,.18); background: #fff; padding: .6rem .8rem; font-size: 1rem; color: #1b1b2f; }
+  :where(.hc-root) .hc-choice[aria-checked="true"] { border-color: #FD7215; background: #fff4ec; font-weight: 700; }
+  :where(.hc-root) .hc-dot { flex: none; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 2px solid rgba(0,0,102,.35); }
+  :where(.hc-root) .hc-choice[aria-checked="true"] .hc-dot { border-color: #FD7215; background: radial-gradient(#FD7215 45%, transparent 50%); }
+  :where(.hc-root) .hc-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 3.1rem; border-radius: .8rem; padding: .7rem 1.1rem; font-weight: 700; font-size: 1.05rem; border: 0; }
+  :where(.hc-root) .hc-btn:active { transform: scale(.98); }
+  :where(.hc-root) .hc-btn:disabled { opacity: .6; }
+  :where(.hc-root) .hc-primary { background: #FD7215; color: #fff; }
+  :where(.hc-root) .hc-green { background: #229434; color: #fff; }
+  :where(.hc-root) .hc-ghost { background: #fff; color: #000066; box-shadow: inset 0 0 0 1.5px rgba(0,0,102,.25); }
+  :where(.hc-root) .hc-link { color: #000066; font-weight: 700; text-decoration: underline; background: none; border: 0; padding: 0; font-size: inherit; }
+  :where(.hc-root) .hc-wide { width: 100%; }
+  :where(.hc-root) .hc-me dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem .8rem; margin: .4rem 0 0; font-size: .95rem; }
+  :where(.hc-root) .hc-me dt { color: rgba(0,0,0,.55); }
+  :where(.hc-root) .hc-me dd { margin: 0; font-weight: 600; word-break: break-word; }
+  :where(.hc-root) .hc-unsent { border-radius: 1rem; background: #fdecec; border: 2px solid #c0262d; color: #8a1116; padding: .9rem 1rem; margin-top: .9rem; }
+  :where(.hc-root) .hc-unsent strong { color: #c0262d; }
+  :where(.hc-root) .hc-unsent ul { margin: .5rem 0; padding-left: 1.1rem; }
+  :where(.hc-root) .hc-dup { border-radius: 1rem; background: #fff6e0; border: 2px solid #d99a00; padding: .9rem 1rem; margin-top: 1rem; }
+  :where(.hc-root) .hc-ok { border-radius: 1rem; background: #e8f6eb; border: 2px solid #229434; padding: 1.1rem 1rem; margin-top: .9rem; }
+  :where(.hc-root) .hc-demo { background: #FD7215; color: #fff; text-align: center; font-weight: 800; font-size: .85rem; padding: .35rem; letter-spacing: .02em; }
+  :where(.hc-root) .hc-bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(250,248,244,.97); border-top: 1px solid rgba(0,0,0,.08); padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom)); }
+  :where(.hc-root) .hc-bar > div { max-width: 34rem; margin: 0 auto; }
+  :where(.hc-root) .hc-muted { color: rgba(0,0,0,.6); font-size: .9rem; }
+  :where(.hc-root) .hc-chip { display: inline-block; border-radius: 999px; padding: .1rem .6rem; font-size: .78rem; font-weight: 700; }
+  :where(.hc-root) .hc-list li { list-style: none; border-top: 1px solid rgba(0,0,0,.07); padding: .75rem 0; }
+  :where(.hc-root) .hc-list { padding: 0; margin: 0; }
+}

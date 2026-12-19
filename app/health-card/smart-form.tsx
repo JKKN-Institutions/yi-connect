@@ -303,7 +303,7 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
 
   function setAnswer(no: number, v: string) {
     setAnswers((prev) => {
-      const next = { ...prev, [no]: v };
+      const next: Answers = { ...prev, [no]: v };
       if (no === 6) {
         const region = chapters.find((c) => c.label === v)?.region;
         if (region) next[7] = region;

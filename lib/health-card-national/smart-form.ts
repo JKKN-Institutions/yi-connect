@@ -136,7 +136,7 @@ export function visibleQuestions(answers: Answers): number[] {
       continue;
     }
     out.push(no);
-    const a = answers[String(no)];
+    const a: string | undefined = answers[String(no)];
     const steers = Object.keys(q.branches).length > 0;
     if (steers && isBlank(a)) break;
     let next: number | "end" | null = null;

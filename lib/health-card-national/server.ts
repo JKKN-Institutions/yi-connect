@@ -6,7 +6,7 @@ import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { getCurrentPersonRoles, withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 import { buildChapterOptions, nationalLabelForYiName, type ChapterOption, type YiChapter } from "./chapters";
 import { nationalQuestion } from "./smart-form";
-import { description, normDescription, specificLinks, type RepeatHit } from "./checks";
+import { description, normDescription, repeatHits, specificLinks, type RepeatHit } from "./checks";
 
 type Db = SupabaseClient<any, any, any>;
 let svc: Db | null = null;
@@ -113,23 +113,37 @@ export type HcCardRow = {
 export const CARD_COLS =
   "id, client_id, filer_name, filer_email, chapter_label, activity_date, vertical, answers, filed_at, corrected_at, correction_count, is_removed, removed_reason";
 
-/** Earlier cards that look like this one: same chapter + date + description, or a reused post / photo link. */
+/**
+ * Earlier cards that look like this one (read-only). The matching itself is `repeatHits`
+ * in checks.ts; this only fetches the chapter's cards worth comparing:
+ * the same date, the same description on any date, and a reused post / photo link.
+ */
 export async function findRepeats(a: Record<string, string>, excludeId: string | null): Promise<RepeatHit[]> {
-  const hits: RepeatHit[] = [];
   const db = hcDb();
+  const chapter = a["6"] ?? "";
+  if (!chapter) return [];
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(a["5"] ?? "") ? a["5"] : "";
   const desc = normDescription(description(a));
-  if (desc && a["6"] && /^\d{4}-\d{2}-\d{2}$/.test(a["5"] ?? "")) {
-    let q = db.from(HC_TABLE).select("id, filer_name, activity_date").eq("chapter_label", a["6"]).eq("activity_date", a["5"]).eq("description_norm", desc).eq("is_removed", false).limit(3);
-    if (excludeId) q = q.neq("id", excludeId);
-    const { data } = await q;
-    for (const r of data ?? []) hits.push({ kind: "description", name: r.filer_name, date: r.activity_date });
-  }
   const links = specificLinks(a);
+  const cols = "id, filer_name, activity_date, answers";
+  const rows = new Map<string, { id: string; filer_name: string; activity_date: string; answers: Record<string, string> }>();
+  const take = async (q: PromiseLike<{ data: unknown }>) => {
+    try {
+      const { data } = await q;
+      for (const r of (data as Array<{ id: string; filer_name: string; activity_date: string; answers: Record<string, string> }> | null) ?? []) rows.set(r.id, r);
+    } catch {
+      /* a failed look-up means no warning, never a blocked card */
+    }
+  };
+  const base = () => {
+    const q = db.from(HC_TABLE).select(cols).eq("chapter_label", chapter).eq("is_removed", false);
+    return excludeId ? q.neq("id", excludeId) : q;
+  };
+  if (date) await take(base().eq("activity_date", date).order("filed_at", { ascending: false }).limit(40));
+  if (desc) await take(base().eq("description_norm", desc).order("activity_date", { ascending: false }).limit(5));
   if (links.length) {
-    let q = db.from(HC_TABLE).select("id, filer_name, activity_date").overlaps("post_links", links).neq("activity_date", a["5"] ?? "").eq("is_removed", false).limit(3);
-    if (excludeId) q = q.neq("id", excludeId);
-    const { data } = await q;
-    for (const r of data ?? []) hits.push({ kind: "link", name: r.filer_name, date: r.activity_date });
+    const any = db.from(HC_TABLE).select(cols).eq("is_removed", false);
+    await take((excludeId ? any.neq("id", excludeId) : any).overlaps("post_links", links).neq("activity_date", a["5"] ?? "").order("activity_date", { ascending: false }).limit(5));
   }
-  return hits;
+  return repeatHits(a, [...rows.values()].map((r) => ({ answers: r.answers ?? {}, name: r.filer_name, date: r.activity_date }))).slice(0, 3);
 }

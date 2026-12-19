@@ -37,6 +37,8 @@ import {
   type CardExtras,
   type CheckId,
   type RepeatHit,
+  placesNamed,
+  repeatHits,
   type Warning,
 } from "@/lib/health-card-national/checks";
 
@@ -332,9 +334,24 @@ function WarningBox({
         <span className="hc-note-icon" aria-hidden>
           <MessageCircleQuestion size={20} />
         </span>
-        <strong>{CHECK_TITLE[w.id]}</strong>
+        <strong>{w.text.startsWith("This is word-for-word") ? "Same words as an earlier card" : CHECK_TITLE[w.id]}</strong>
       </div>
-      <p className="hc-note-text">{w.text}</p>
+      {(() => {
+        const t = noteParts(w.text);
+        return (
+          <div className="hc-note-text">
+            <p>{t.lead}</p>
+            {t.items.length > 0 && (
+              <ul>
+                {t.items.map((it) => (
+                  <li key={it}>{it}</li>
+                ))}
+              </ul>
+            )}
+            {t.tail && <p>{t.tail}</p>}
+          </div>
+        );
+      })()}
       {w.id === "big_number" && (
         <div className="hc-sub">
           <span className="hc-sublabel">How was it counted?</span>
@@ -403,7 +420,7 @@ function WarningBox({
           </span>
         ) : (
           <button type="button" className="hc-btn hc-ghost hc-wide" onClick={onAck}>
-            {w.id === "repeat" ? "Yes, different activity" : "OK, file it as it is"}
+            {w.id === "repeat" && !w.text.startsWith("This is word-for-word") ? "Yes, different activity" : "OK, file it as it is"}
           </button>
         )}
       </div>
@@ -454,6 +471,20 @@ const fmtShort = (ymd: string) => {
   const t = Date.parse(`${ymd}T00:00:00Z`);
   return Number.isNaN(t) ? ymd : new Date(t).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 };
+
+/** The check's own words, laid out as clean sentences: the asks become a short list. Wording unchanged. */
+function noteParts(text: string): { lead: string; items: string[]; tail: string } {
+  const asLine = (x: string) => {
+    const t = x.trim();
+    const up = t.charAt(0).toUpperCase() + t.slice(1);
+    return /[.?!]$/.test(up) ? up : `${up}.`;
+  };
+  const explain = /^([\s\S]*?)Please explain: ([\s\S]+)$/.exec(text);
+  if (explain) return { lead: `${explain[1]}Please explain:`, items: explain[2].split("; ").map(asLine), tail: "" };
+  const check = /^Please check: ([\s\S]+?)\.? Please explain\.$/.exec(text);
+  if (check) return { lead: "Please check:", items: check[1].split("; ").map(asLine), tail: "Please explain." };
+  return { lead: text, items: [], tail: "" };
+}
 
 function shownValue(no: number, v: string | undefined): string {
   if (isBlank(v)) return "";
@@ -600,7 +631,8 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   const dkStr = dk ? `${dk.chapter}|${dk.date}|${dk.vertical}` : "";
   const descNorm = normDescription(description(answers));
   const linkStr = specificLinks(answers).join(" ");
-  const lookKey = `${dkStr}#${answers[6] ?? ""}|${answers[5] ?? ""}|${descNorm}|${linkStr}`;
+  const placeStr = placesNamed(answers).join("|").toLowerCase();
+  const lookKey = `${dkStr}#${answers[6] ?? ""}|${answers[5] ?? ""}|${descNorm}|${linkStr}|${placeStr}`;
   useEffect(() => {
     setDupAck(false);
   }, [dkStr]);
@@ -614,14 +646,15 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
           found.push({ name: demoFiled.name, filedAt: new Date(Date.now() - 3 * 3600_000).toISOString() });
         }
         const filed = JSON.parse(localStorage.getItem(keys.filed) ?? "[]") as Array<{ answers: Answers; at: string }>;
-        const myLinks = linkStr ? linkStr.split(" ") : [];
         for (const f of filed) {
           const fa = f.answers;
           if (dk && fa[6] === dk.chapter && fa[5] === dk.date && fa[10] === dk.vertical) found.push({ name: fa[1] ?? "you", filedAt: f.at });
-          if (descNorm && fa[6] === answers[6] && fa[5] === answers[5] && normDescription(description(fa)) === descNorm) rep.push({ kind: "description", name: fa[1] ?? "you", date: fa[5] ?? "" });
-          else if (myLinks.length && fa[5] !== answers[5] && specificLinks(fa).some((l) => myLinks.includes(l))) rep.push({ kind: "link", name: fa[1] ?? "you", date: fa[5] ?? "" });
         }
-      } else if (navigator.onLine && (dk || descNorm || linkStr)) {
+        rep = repeatHits(answers, [
+          ...filed.map((f) => ({ answers: f.answers, name: f.answers[1] ?? "you", date: f.answers[5] ?? "" })),
+          ...(demoCards ?? []).map((c) => ({ answers: c.answers, name: c.answers[1] ?? "a chapter member", date: c.date })),
+        ]);
+      } else if (navigator.onLine && (dk || descNorm || linkStr || placeStr)) {
         try {
           const res = await fetch("/health-card/api/check", {
             method: "POST",
@@ -759,7 +792,9 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   const onReview = current === reviewAt;
   const needsAnswer = (no: number) => nationalQuestion(no).required && !SMART[no]?.optional && isBlank(answers[String(no)]);
 
+  const lastGo = useRef({ i: 0, at: 0 });
   const goPanel = useCallback((i: number, smooth = true) => {
+    lastGo.current = { i, at: Date.now() };
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.querySelector(`[data-panel="${i}"]`)?.scrollIntoView({ behavior: smooth && !calm ? "smooth" : "auto", block: "start" });
   }, []);
@@ -895,7 +930,9 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
   // a note that arrives late (already filed) must not push the screen in view down the page
   const dupCount = dups.length;
   useEffect(() => {
-    if (dupCount && current > meFirst + panels.findIndex((p) => p.qs.includes(10))) goPanel(current, false);
+    // (if a move to another screen is still under way, finish at that screen)
+    const to = Date.now() - lastGo.current.at < 1500 ? lastGo.current.i : current;
+    if (dupCount && to > meFirst + panels.findIndex((p) => p.qs.includes(10))) window.setTimeout(() => goPanel(to, false), 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dupCount]);
 
@@ -979,14 +1016,14 @@ export function SmartForm({ mode, chapters, profile, today, editId = null, initi
             </span>
           </div>
         )}
-        {!done && dups.length > 0 && !dupAck && (
+        {!done && !onReview && dups.length > 0 && !dupAck && (
           <button type="button" className="hc-strip" onClick={() => scrollTo("#hc-dup")}>
             <span>This looks already filed for today</span>
             <b>See</b>
           </button>
         )}
       </header>
-      <main className="hc-wrap">
+      <main className={!done && !onReview && dups.length > 0 && !dupAck ? "hc-wrap hc-has-strip" : "hc-wrap"}>
         {queue.length > 0 && (
           <section className="hc-unsent" role="alert" data-testid="unsent">
             <div className="hc-unsent-head">

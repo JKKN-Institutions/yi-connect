@@ -19,7 +19,9 @@
 import { isBlank, visibleQuestions, type Answers } from "./smart-form";
 
 /** Answers "File like last time" copies. Never: 5 (date), any count, 25/78 (description), links, MOU, honorary. */
-export const COPY_QUESTIONS: readonly number[] = [9, 10, 12, 55, 29, 39, 57, 62, 63, 64, 65, 66, 67, 68, 69, 75, 70, 76, 34, 35, 36, 60, 72, 73, 74];
+// The school, college or village is NOT copied (a team visits a different one each week):
+// the chapter's past ones are offered as tap chips instead (chipsFor).
+export const COPY_QUESTIONS: readonly number[] = [9, 10, 12, 55, 29, 39, 57, 62, 63, 64, 65, 66, 67, 68, 69, 75, 70, 76];
 const COPY = new Set(COPY_QUESTIONS);
 
 /** Filler people typed into National's old form for "nothing". Never offered back. */

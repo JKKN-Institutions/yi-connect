@@ -67,7 +67,8 @@
 
   /* ── one screen of the form ── */
   :where(.hc-root) .hc-panel { min-height: calc(100svh - 12.5rem); padding: 1.5rem 0 2rem; scroll-margin-top: 5.1rem; }
-  :where(.hc-root) .hc-head:has(.hc-strip) ~ .hc-wrap .hc-panel { scroll-margin-top: 8.6rem; }
+  :where(.hc-root) .hc-has-strip .hc-panel { scroll-margin-top: 8.6rem; }
+  :where(.hc-root) .hc-has-strip .hc-q { scroll-margin-top: 10.5rem; }
   :where(.hc-root) .hc-panel + .hc-panel { border-top: 1px solid var(--line); }
   :where(.hc-root) .hc-title { font-size: 1.75rem; line-height: 1.12; font-weight: 700; font-stretch: 88%; color: var(--navy); margin: 0; }
   :where(.hc-root) .hc-lead { margin: .45rem 0 0; color: var(--muted); }
@@ -170,6 +171,9 @@
   :where(.hc-root) .hc-note-head { display: flex; align-items: center; gap: .55rem; font-size: 1.12rem; font-stretch: 92%; color: var(--amber-ink); }
   :where(.hc-root) .hc-note-icon { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #ffd77a; color: var(--amber-ink); }
   :where(.hc-root) .hc-note-text { margin: .55rem 0 0; }
+  :where(.hc-root) .hc-note-text p { margin: 0; }
+  :where(.hc-root) .hc-note-text ul { margin: .35rem 0; padding-left: 1.15rem; list-style: disc; }
+  :where(.hc-root) .hc-note-text li { margin: .15rem 0; }
   :where(.hc-root) .hc-sub { margin-top: 1rem; }
   :where(.hc-root) .hc-sublabel { display: block; font-weight: 700; color: var(--navy); margin-bottom: .45rem; }
   :where(.hc-root) .hc-note-foot { margin-top: 1rem; }

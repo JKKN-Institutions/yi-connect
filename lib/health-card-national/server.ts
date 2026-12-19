@@ -5,7 +5,7 @@ import { createClient as createSb, type SupabaseClient } from "@supabase/supabas
 import { createClient as createSessionClient } from "@/lib/supabase/server";
 import { getCurrentPersonRoles, withinValidityWindow } from "@/lib/yi/auth/yi-directory-roles";
 import { buildChapterOptions, nationalLabelForYiName, type ChapterOption, type YiChapter } from "./chapters";
-import { nationalQuestion } from "./smart-form";
+import { fromNationalAnswers, nationalQuestion } from "./smart-form";
 import { description, normDescription, repeatHits, specificLinks, type RepeatHit } from "./checks";
 
 type Db = SupabaseClient<any, any, any>;
@@ -117,6 +117,7 @@ export const CARD_COLS =
  * Earlier cards that look like this one (read-only). The matching itself is `repeatHits`
  * in checks.ts; this only fetches the chapter's cards worth comparing:
  * the same date, the same description on any date, and a reused post / photo link.
+ * Cards are stored under National's field ids, so each is turned back into form answers first.
  */
 export async function findRepeats(a: Record<string, string>, excludeId: string | null): Promise<RepeatHit[]> {
   const db = hcDb();
@@ -125,12 +126,12 @@ export async function findRepeats(a: Record<string, string>, excludeId: string |
   const date = /^\d{4}-\d{2}-\d{2}$/.test(a["5"] ?? "") ? a["5"] : "";
   const desc = normDescription(description(a));
   const links = specificLinks(a);
-  const cols = "id, filer_name, activity_date, answers";
-  const rows = new Map<string, { id: string; filer_name: string; activity_date: string; answers: Record<string, string> }>();
+  const cols = "id, filer_name, activity_date, chapter_label, answers";
+  const rows = new Map<string, { id: string; filer_name: string; activity_date: string; chapter_label: string; answers: Record<string, string> }>();
   const take = async (q: PromiseLike<{ data: unknown }>) => {
     try {
       const { data } = await q;
-      for (const r of (data as Array<{ id: string; filer_name: string; activity_date: string; answers: Record<string, string> }> | null) ?? []) rows.set(r.id, r);
+      for (const r of (data as Array<{ id: string; filer_name: string; activity_date: string; chapter_label: string; answers: Record<string, string> }> | null) ?? []) rows.set(r.id, r);
     } catch {
       /* a failed look-up means no warning, never a blocked card */
     }
@@ -145,5 +146,5 @@ export async function findRepeats(a: Record<string, string>, excludeId: string |
     const any = db.from(HC_TABLE).select(cols).eq("is_removed", false);
     await take((excludeId ? any.neq("id", excludeId) : any).overlaps("post_links", links).neq("activity_date", a["5"] ?? "").order("activity_date", { ascending: false }).limit(5));
   }
-  return repeatHits(a, [...rows.values()].map((r) => ({ answers: r.answers ?? {}, name: r.filer_name, date: r.activity_date }))).slice(0, 3);
+  return repeatHits(a, [...rows.values()].map((r) => ({ answers: { ...fromNationalAnswers(r.answers ?? {}), 5: r.activity_date, 6: r.chapter_label }, name: r.filer_name, date: r.activity_date }))).slice(0, 3);
 }

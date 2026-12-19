@@ -482,7 +482,15 @@ function noteParts(text: string): { lead: string; items: string[]; tail: string 
   const explain = /^([\s\S]*?)Please explain: ([\s\S]+)$/.exec(text);
   if (explain) return { lead: `${explain[1]}Please explain:`, items: explain[2].split("; ").map(asLine), tail: "" };
   const check = /^Please check: ([\s\S]+?)\.? Please explain\.$/.exec(text);
-  if (check) return { lead: "Please check:", items: check[1].split("; ").map(asLine), tail: "Please explain." };
+  if (check) {
+    // one ask can hold its own "; " ("...most chapters have; is this the right box?"): keep it whole
+    const items: string[] = [];
+    for (const part of check[1].split("; ")) {
+      if (items.length && /^(is this the right box|name the (schools|colleges))/.test(part)) items[items.length - 1] += `. ${part.charAt(0).toUpperCase()}${part.slice(1)}`;
+      else items.push(part);
+    }
+    return { lead: "Please check:", items: items.map(asLine), tail: "Please explain." };
+  }
   return { lead: text, items: [], tail: "" };
 }
 

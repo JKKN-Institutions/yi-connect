@@ -15,7 +15,7 @@ registerHooks({
 })
 
 const { NATIONAL_QUESTIONS } = await import('../../lib/health-card-national/national-form-2026.ts')
-const { visibleQuestions } = await import('../../lib/health-card-national/smart-form.ts')
+const { visibleQuestions, toNationalAnswers, fromNationalAnswers } = await import('../../lib/health-card-national/smart-form.ts')
 const { qualityChecks, repeatHits, placesNamed, PEOPLE_COUNT_QUESTIONS, LINK_QUESTIONS } = await import('../../lib/health-card-national/checks.ts')
 const P = await import('../../lib/health-card-national/prefill.ts')
 
@@ -102,4 +102,12 @@ test('the strongest reason comes first: same date beats a copied description', (
   const hits = repeatHits(card, [earlier('2026-12-12', { 31: '' }), earlier('2026-12-19', { 31: '' }, 'Asha')])
   assert.deepEqual(hits.map(h => h.kind), ['description', 'copied'])
   assert.match(qualityChecks(card, {}, hits)[0].text, /^Filed already\? Same chapter, date and description/)
+})
+
+test('cards are stored under National\'s field ids: read back, they still match', () => {
+  const stored = (date, extra) => ({ answers: { ...fromNationalAnswers(toNationalAnswers(masoom({ 5: date, ...extra }))), 5: date, 6: 'Erode' }, name: 'Asha', date })
+  assert.equal(repeatHits(masoom({ 31: '' }), [stored('2026-12-19', { 31: '' })])[0]?.kind, 'description')
+  assert.equal(repeatHits(masoom({ 31: '', 25: 'Second batch, classes 6 to 8, same counsellor.' }), [stored('2026-12-19', { 31: '' })])[0]?.kind, 'place')
+  assert.equal(repeatHits(masoom({ 31: '', 73: 'Another School' }), [stored('2026-12-12', { 31: '' })])[0]?.kind, 'copied')
+  assert.equal(repeatHits(masoom({ 25: 'New words for this week at another school in Gobi.', 73: 'Another School' }), [stored('2026-12-12', {})])[0]?.kind, 'link')
 })
